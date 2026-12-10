@@ -1,1 +1,128 @@
-# capture-the-flag
+# Capture the Flag
+
+A small single-player Windows game prototype. Explore a large square practice
+field viewed at an angle, with a camera that follows a medieval archer.
+The field is aligned with the screen and foreshortened to give it depth.
+
+## Run
+
+Install the .NET 10 SDK on Windows, then run:
+
+```powershell
+dotnet run --project CaptureTheFlag.csproj
+```
+
+Click the field to focus it, then use **W**, **A**, **S**, and **D** to move
+up, left, down, and right. The camera follows until it reaches a field edge;
+the player cannot leave the field.
+Press **M** to toggle sound effects.
+The game pauses automatically when its window loses focus and resumes when
+you return. Level transitions show a loading message while the field is prepared.
+
+Each map has six caves, and the flag is always in one of them. Follow the arrow
+beside the player toward the flag cave and walk into its mouth to enter a dark,
+underground map with stalagmites, glowing crystals, cave bats and loot. Grab the
+flag, then walk back to the glowing exit light to return to the surface with it
+(other caves are decoys with no flag). Then follow the blue arrow back to the
+blue base where you started. If you are caught, the flag returns to its cave.
+Return the flag to the base to win, and select **Continue** to play
+the next level; the flag cave is chosen at random each round.
+Rocks are also re-rolled.
+
+New enemies join the bats as you level up: slimes (level 3+) leave slowing
+puddles, spiders (6+) shoot webs that slow you, wraiths (9+) float through
+walls and fire phasing bolts, and golems (12+) stomp out rings of shockwaves.
+Every fifth level's boss is a giant bat or a giant version of any unlocked monster,
+with its own special attack: slime splatter, a web fan, phasing bolt rings, or a
+big shockwave ring. Campfires are animated and crystals are faceted and glowing. Each level opens
+with a card showing the enemy types you will face; press Start to begin.
+
+Stationary rocks are placed randomly when a game starts. Move around them to
+reach the flag; the starting position and flag always have clear space.
+
+Bat enemies roam the field at varying speeds (each has its own). Once one enters
+your screen it alerts you and chases you around obstacles until it catches you or
+you return the flag. Armored bats have silver armor, move more slowly and need
+two arrow hits to stun; green scout bats are faster but stay stunned longer.
+Rare gold-armored elite bats are tougher and give a larger reward. If one
+touches you, you respawn at the base; if you were carrying the flag, it
+teleports to a new spot on the map.
+Chasing bats shoot aimed projectiles when they have a clear shot; rocks and walls
+block them. A hit has the same effect as being caught by a bat, and shields can
+absorb a projectile. Enemies move faster and fire more quickly as levels rise;
+Hard difficulty also speeds up their shots.
+
+You carry a bow: click or hold the left mouse button to shoot toward the cursor,
+or press or hold Space to shoot the way you are facing. Holding either fires
+again whenever the bow reloads. Arrows damage bats and normally stun them (greyed out) for
+4 seconds; stunned enemies cannot catch you. Bats disappear when their health
+runs out, awarding gold; damaged bats show a health bar. Arrows fly over rocks but are stopped by walls (from level 5 they bounce off walls and keep flying until they leave the field), and the bow reloads for
+0.6 seconds between shots.
+
+Returning the flag completes the level. Press Continue for the next level (one
+more enemy, enemies 2% faster, and you get +3% speed and fire rate), or Quit.
+From level 2 on, brown walls (about twice as long as a rock, often chained into
+longer walls, corners and passageways) block you and your arrows. They are
+placed so the flag is always reachable and no area is sealed off. Each level
+also swaps some rocks for more walls; by level 20 the rocks are gone and the
+field is a maze.
+
+Choose Easy, Normal, or Hard in the **Next Field** selector. The choice changes
+enemy numbers, movement speed, and projectile speed/rate when a new field is
+generated; it does not change a field already in progress. Fields cycle through
+different color themes. From level 2, glowing hazard patches slow the player
+while standing in them. Every fifth level features a huge 20-health boss bat
+that starts at the flag, flies through rocks and walls, and is worth 100 gold.
+It fires a three-projectile fan and periodically charges a purple blast that
+spreads in every direction and passes through obstacles. Watch for the charging
+warning and dodge or use a shield. The boss recovers from stuns more quickly
+than ordinary bats.
+Defeat it before returning the flag to complete the level; its health bar appears
+at the top of the field, and a red marker shows its position on the minimap.
+Floating damage numbers and a burst effect show
+successful hits and defeats.
+
+Small glowing circles are scattered across the map and move every new game.
+Green gives 8 seconds of faster movement; orange gives 8 seconds of rapid
+fire (faster draw, reload and arrow speed). Blue gives a shield that absorbs
+one enemy contact, pushes nearby bats away and stuns them for 4 seconds; another
+shield pickup refreshes its charges. An expanding ring shows the shield's effect; rocks and walls can
+limit the knockback.
+Pale cyan gives 8 seconds of frost arrows, which stun enemies for 8 seconds
+instead of 4. Arrows released during the boost stay frosty in flight.
+From level 3, purple circles also appear: pick one up and your next shot
+fires a ring of 16 arrows in all directions. Getting tagged without a shield
+removes all active power-ups; the per-level bonuses stay.
+
+The minimap reveals terrain as you explore; blue marks the base, red marks the
+flag and white marks you. The flag and base remain visible even in unexplored
+areas. Each new level has a fresh, 16,000-unit-wide map.
+Twenty-four landmarks (towers, ponds, ruins, campfires, obelisks and groves) are
+scattered across it for navigation; explored ones show as colored squares on the
+minimap. Saved fields from older, smaller versions are not compatible.
+Press **Tab** to toggle the larger map. Press **B** to toggle breadcrumbs that
+show the outward route after you pick up the flag; being tagged resets the trail.
+
+Collect coins (5 gold) and treasure chests (30 gold), defeat bats, and return
+the flag to earn gold. Completing level N awards 30 + 5 × N gold. At the end
+of each level you can no longer upgrade. Instead, every 5th level (5, 10, 15, ...) a shop
+hut appears, either on the surface or inside one of the caves. Walk through its
+door into a safe room (no enemies), press **E** next to the shopkeeper, and spend
+gold on session upgrades: arrow damage +1, movement speed +5%, fire rate +5%,
+or one extra shield charge per rank. Walk out of the door to leave. Upgrades are
+unlimited; each rank costs 20 gold more than the last (starting at 40).
+Speed and fire-rate upgrades stack with the existing level and power-up bonuses.
+Gold and upgrades survive being tagged. Gold and purchased upgrades reset when
+the app closes. If you resume with a shield, it retains at
+most one charge.
+
+Difficulty and the highest unlocked level are saved on this
+computer. The current field is also saved every 10 seconds, when progress
+changes, and when the game closes. Saves run in the background in order; closing
+waits for pending saves. Choose Resume to continue the saved field, including
+your flag, power-ups, enemies, treasure, and exploration. After completing a
+level, Resume starts the highest unlocked level with a new map. Existing
+level-only checkpoints remain supported. Starting at level 1 retains gold,
+current-session upgrades, and the highest unlocked level but replaces the saved field.
+If saving fails, the game warns you and disables saving and shop purchases for
+that session.

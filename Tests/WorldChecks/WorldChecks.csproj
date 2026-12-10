@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\GameWorld.cs" Link="GameWorld.cs" />
+    <Compile Include="..\..\ExplorationMap.cs" Link="ExplorationMap.cs" />
+    <Compile Include="..\..\CheckpointStore.cs" Link="CheckpointStore.cs" />
+    <Compile Include="..\..\GameProgress.cs" Link="GameProgress.cs" />
+    <Compile Include="..\..\ProgressSaveQueue.cs" Link="ProgressSaveQueue.cs" />
+    <Compile Include="..\..\RoundState.cs" Link="RoundState.cs" />
+  </ItemGroup>
+</Project>
