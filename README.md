@@ -1,24 +1,48 @@
 # Capture the Flag
 
-A small single-player Windows game prototype. Explore a large square practice
-field viewed at an angle, with a camera that follows a medieval archer.
-The field is aligned with the screen and foreshortened to give it depth.
+A single-player Windows action game built with .NET 10 and WPF. Play a medieval
+archer who explores huge, procedurally generated maps, ventures into dark caves
+to find the flag, and carries it home past bats, monsters and bosses.
 
-## Run
+[**Download the latest release**](https://github.com/TheSaltyLime/capture-the-flag/releases/latest)
+(Windows x64, requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)).
 
-Install the .NET 10 SDK on Windows, then run:
+## Features
+
+- **Endless levels** on fresh 16,000-unit maps with trees, rocks, walls that grow into mazes, landmarks and hazards
+- **Caves** (six per map) with unique entrances, underground maps with crystals and enemies - the flag is always in one of them
+- **Enemies**: bats (normal, armored, scout, elite) plus slimes, spiders, wraiths and golems that unlock as you level up, each with its own attack
+- **Bosses** every 5th level, in the form of any unlocked monster, with special attacks
+- **Power-ups**: speed, rapid fire, shields, frost arrows and 16-arrow bursts
+- **Shop** hut every 5th level (on the surface or inside a cave) with a shopkeeper selling unlimited upgrades for gold
+- **Minimap**, breadcrumb trail, guide arrows to the flag, base and shop
+- **Saving** of progress and the current field, three difficulties, and sound effects
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| W / A / S / D | Move |
+| Left mouse button | Shoot toward the cursor |
+| Space | Shoot the way you are facing |
+| E | Talk to the shopkeeper |
+| Tab | Toggle the large map |
+| B | Toggle breadcrumbs |
+| M | Toggle sound |
+
+## Build and run
 
 ```powershell
 dotnet run --project CaptureTheFlag.csproj
 ```
 
-Click the field to focus it, then use **W**, **A**, **S**, and **D** to move
-up, left, down, and right. The camera follows until it reaches a field edge;
-the player cannot leave the field.
-Press **M** to toggle sound effects.
-The game pauses automatically when its window loses focus and resumes when
-you return. Level transitions show a loading message while the field is prepared.
+Run the world logic checks with:
 
+```powershell
+dotnet run --project Tests\WorldChecks\WorldChecks.csproj
+```
+
+## Gameplay details
 Each map has six caves, and the flag is always in one of them. Follow the arrow
 beside the player toward the flag cave and walk into its mouth to enter a dark,
 underground map with stalagmites, glowing crystals, cave bats and loot. Grab the
