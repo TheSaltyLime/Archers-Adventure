@@ -3,7 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.ComponentModel;
 
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 public partial class MainWindow : Window
 {
@@ -26,7 +26,7 @@ public partial class MainWindow : Window
         {
             var path = System.IO.Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CaptureTheFlag", "checkpoint.txt");
+                "ArchersAdventure", "checkpoint.txt");
             _checkpoints = new CheckpointStore(path);
             _progress = _checkpoints.Load();
             _progress.ResetUpgrades();

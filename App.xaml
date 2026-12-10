@@ -1,7 +1,7 @@
-﻿<Application x:Class="CaptureTheFlag.App"
+<Application x:Class="ArchersAdventure.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:CaptureTheFlag"
+             xmlns:local="clr-namespace:ArchersAdventure"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
          

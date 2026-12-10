@@ -1,4 +1,4 @@
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 internal sealed class ProgressSaveQueue(Func<GameProgress, Task> save)
 {

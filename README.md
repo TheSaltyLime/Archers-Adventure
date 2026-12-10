@@ -1,10 +1,10 @@
-# Capture the Flag
+# Archers Adventure
 
 A single-player Windows action game built with .NET 10 and WPF. Play a medieval
 archer who explores huge, procedurally generated maps, ventures into dark caves
 to find the flag, and carries it home past bats, monsters and bosses.
 
-[**Download the latest release**](https://github.com/TheSaltyLime/capture-the-flag/releases/latest)
+[**Download the latest release**](https://github.com/TheSaltyLime/Archers-Adventure/releases/latest)
 (Windows x64, requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)).
 
 ## Features
@@ -33,7 +33,7 @@ to find the flag, and carries it home past bats, monsters and bosses.
 ## Build and run
 
 ```powershell
-dotnet run --project CaptureTheFlag.csproj
+dotnet run --project ArchersAdventure.csproj
 ```
 
 Run the world logic checks with:

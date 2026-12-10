@@ -1,4 +1,4 @@
-using CaptureTheFlag;
+using ArchersAdventure;
 
 internal static class NewFeaturesChecks
 {

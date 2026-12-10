@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 public sealed partial class GameField
 {

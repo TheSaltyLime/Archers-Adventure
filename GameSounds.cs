@@ -2,7 +2,7 @@ using System.Media;
 using System.IO;
 using System.Text;
 
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 internal enum GameSound { Bow, Pickup, Bat }
 

@@ -4,7 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 public sealed partial class GameField : FrameworkElement
 {

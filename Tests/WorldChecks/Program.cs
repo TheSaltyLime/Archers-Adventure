@@ -1,4 +1,4 @@
-using CaptureTheFlag;
+using ArchersAdventure;
 
 const double viewportWidth = 1000;
 const double viewportHeight = 600;

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 internal enum UpgradeKind { Damage, Movement, FireRate, Shield }
 internal enum Difficulty { Easy, Normal, Hard }

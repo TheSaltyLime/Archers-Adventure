@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 internal sealed class RoundState
 {

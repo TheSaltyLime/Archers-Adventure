@@ -1,4 +1,4 @@
-namespace CaptureTheFlag;
+namespace ArchersAdventure;
 
 internal enum RockKind { Rock, Tree, Stump, Bush, Stalagmite, Crystal }
 

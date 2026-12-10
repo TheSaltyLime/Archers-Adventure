@@ -1,8 +1,8 @@
-<Window x:Class="CaptureTheFlag.MainWindow"
+<Window x:Class="ArchersAdventure.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:CaptureTheFlag"
-        Title="Capture the Flag - Field Test"
+        xmlns:local="clr-namespace:ArchersAdventure"
+        Title="Archers Adventure"
         Width="1280"
         Height="820"
         MinWidth="860"
@@ -23,7 +23,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel>
-                <TextBlock Text="CAPTURE THE FLAG"
+                <TextBlock Text="ARCHERS ADVENTURE"
                            FontSize="26"
                            FontWeight="Bold"
                            Foreground="#F3F6F7" />
