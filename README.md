@@ -55,7 +55,9 @@ hits. Sword attacks cannot reach through terrain, and fireballs stop at walls.
 The swordsman's carried shield is equipment artwork; blue pickups provide its
 hit-absorbing protection. Knights move slightly more slowly than archers, and
 wizards slightly more slowly again. Walking animates the legs and clothing, while
-attacking swings the sword or raises the staff toward the aim direction.
+attacking swings the sword downward from a raised wind-up, with a follow-through
+and smooth recovery, or raises the staff toward the aim direction. The swordsman's
+walking cycle includes a planted stance, lifted stepping foot, and restrained body sway.
 
 ## Build and run
 
