@@ -4,6 +4,7 @@ internal enum RockKind { Rock, Tree, Stump, Bush, Stalagmite, Crystal }
 
 internal readonly record struct Cave(double X, double Y);
 internal readonly record struct ShopHut(double X, double Y);
+internal readonly record struct CastleGate(double X, double Y);
 
 internal readonly record struct Rock(double X, double Y, double Radius, RockKind Kind = RockKind.Rock);
 
@@ -41,6 +42,7 @@ internal sealed class Arrow
     public double Height { get; init; }
     public double Travelled { get; set; }
     public bool Frost { get; init; }
+    public bool Spell { get; init; }
 }
 
 internal sealed class EnemyProjectile
@@ -78,6 +80,8 @@ internal sealed class Enemy
     public double Speed { get; set; } = GameWorld.EnemySpeed;
     public double PuddleTimer { get; set; }
     public BatKind Kind { get; init; }
+    public bool CastleGuard { get; init; }
+    public int CastleRoom { get; init; }
     // Which monster a boss is a giant version of; anything but the four crawler kinds means a bat.
     public BatKind BossForm { get; init; }
     public BatKind Form => Kind != BatKind.Boss ? Kind :
@@ -103,7 +107,7 @@ internal sealed class Enemy
     public bool HasStomp => Kind is BatKind.Boss or BatKind.Golem;
 }
 
-internal sealed class GameWorld
+internal sealed partial class GameWorld
 {
     public const double FieldSize = 16000;
     public const double DepthScale = 0.7071067811865476;
@@ -227,6 +231,7 @@ internal sealed class GameWorld
         _random = random;
         Progress = progress ?? new GameProgress();
         RoundDifficulty = Progress.Difficulty;
+        Character = Progress.Character;
         Level = Math.Max(1, level);
         var enemyCount = Math.Max(1, (int)Math.Round((EnemyCount + Level - 1) *
             (Progress.Difficulty == Difficulty.Easy ? 0.7 : Progress.Difficulty == Difficulty.Hard ? 1.3 : 1)));
@@ -259,6 +264,22 @@ internal sealed class GameWorld
             if (random.Next(2) == 0) PlaceShopHut();
             else ShopCaveIndex = random.Next(Caves.Count);
         }
+        PlaceCastle();
+    }
+
+    private void PlaceCastle()
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var (x, y) = FindOpenPosition(500, PlayerCollisionRadius + 15, 1200, 0);
+            if (Caves.Any(c => Distance(c.X, c.Y, x, y) < 500) ||
+                Landmarks.Any(l => Distance(l.X, l.Y, x, y) < 400) ||
+                Shop is { } hut && Distance(hut.X, hut.Y, x, y) < 500)
+                continue;
+            Castle = new CastleGate(x, y);
+            return;
+        }
+        throw new InvalidOperationException("Could not place a castle away from other entrances.");
     }
 
     private void PlaceShopHut()
@@ -273,6 +294,7 @@ internal sealed class GameWorld
         _random = Random.Shared;
         Progress = progress;
         RoundDifficulty = progress.Difficulty;
+        Character = progress.Character;
         Level = Math.Max(1, level);
         IsShop = shopRoom;
         _flagPresent = false;
@@ -290,6 +312,86 @@ internal sealed class GameWorld
     }
 
     internal static GameWorld CreateShop(int level, GameProgress progress) => new(level, progress, true);
+
+    private GameWorld(int level, GameProgress progress, int bossDamage, bool cleared, int[]? guardDamage)
+    {
+        _random = Random.Shared;
+        Progress = progress;
+        RoundDifficulty = progress.Difficulty;
+        Character = progress.Character;
+        Level = Math.Max(1, level);
+        IsCastle = true;
+        _flagPresent = false;
+        FlagStartX = DefaultFlagX;
+        FlagStartY = DefaultFlagY;
+        Rocks = Array.AsReadOnly(Array.Empty<Rock>());
+        Walls = Array.AsReadOnly(CreateCastleWalls());
+        IndexTerrain();
+        _navigationBlocked = CreateNavigationGrid();
+        var boss = new Enemy
+        {
+            X = BaseX, Y = CastleBossY, Kind = BatKind.Boss,
+            HealthScale = Math.Min(1000, 3 * (1 + 0.2 * (Level - 1))),
+            Speed = Math.Min(EnemyMaxSpeed, 210 * Math.Pow(EnemySpeedPerLevel, Level - 1)),
+            Chasing = false, ShotCooldown = 1.5, SpecialCooldown = 4
+        };
+        boss.DamageTaken = cleared ? boss.MaxHealth : Math.Min(bossDamage, boss.MaxHealth - 1);
+        var enemies = new List<Enemy> { boss };
+        for (var i = 0; i < CastleGuardCount; i++)
+        {
+            var guard = new Enemy
+            {
+                Kind = BatKind.Armored, CastleGuard = true, CastleRoom = i / 2,
+                HealthScale = 1 + 0.15 * (Level - 1),
+                Speed = Math.Min(EnemyMaxSpeed, 130 * Math.Pow(EnemySpeedPerLevel, Level - 1)),
+                ShotCooldown = 1.8
+            };
+            guard.DamageTaken = cleared ? guard.MaxHealth : guardDamage is not null && i < guardDamage.Length
+                ? Math.Min(guardDamage[i], guard.MaxHealth) : 0;
+            ResetCastleEnemy(guard, i + 1);
+            enemies.Add(guard);
+        }
+        Enemies = enemies.AsReadOnly();
+        PlayerX = BaseX;
+        PlayerY = CastleSpawnY;
+        FacingX = 0;
+        FacingY = -1;
+    }
+
+    internal static GameWorld CreateCastle(int level, GameProgress progress, int bossDamage, bool cleared,
+        int[]? guardDamage = null) => new(level, progress, bossDamage, cleared, guardDamage);
+
+    internal static Wall[] CreateCastleWalls()
+    {
+        var walls = new List<Wall>();
+        for (var room = 0; room < 2; room++)
+        {
+            var y = CastlePartitionY(room);
+            var doorX = CastlePartitionDoorX(room);
+            walls.Add(new Wall(BaseX - CastleHalfWidth, (y - 18) / DepthScale,
+                doorX - 120, (y + 18) / DepthScale));
+            walls.Add(new Wall(doorX + 120, (y - 18) / DepthScale,
+                BaseX + CastleHalfWidth, (y + 18) / DepthScale));
+        }
+        return walls.ToArray();
+    }
+
+    internal static double CastlePartitionY(int room) => BaseY + (room == 0 ? 500 : -500);
+    internal static double CastlePartitionDoorX(int room) => BaseX + (room == 0 ? -300 : 300);
+    internal int CurrentCastleRoom => PlayerY > CastlePartitionY(0) ? 0 :
+        PlayerY > CastlePartitionY(1) ? 1 : 2;
+    internal int CastleGuardsRemaining => Enemies.Count(e => e.CastleGuard && !e.Defeated);
+
+    private static void ResetCastleEnemy(Enemy enemy, int index)
+    {
+        enemy.X = BaseX + (index == 0 ? 0 : index % 2 == 0 ? 250 : -250);
+        enemy.Y = index == 0 ? CastleBossY : BaseY + (enemy.CastleRoom == 0 ? 850 : -100);
+        enemy.Chasing = false;
+        enemy.Timer = 0;
+        enemy.SpecialCharge = 0;
+        enemy.SpecialCooldown = 4;
+        enemy.ShotCooldown = 1.5;
+    }
 
     // The flag always lies inside one cave; the other caves are decoys with their own enemies and loot.
     private void CreateCaves(Random random)
@@ -321,6 +423,7 @@ internal sealed class GameWorld
         _random = random;
         Progress = progress;
         RoundDifficulty = progress.Difficulty;
+        Character = progress.Character;
         Level = Math.Max(1, level);
         IsCave = true;
         _flagPresent = hasFlag;
@@ -440,6 +543,7 @@ internal sealed class GameWorld
         _random = random;
         Progress = progress ?? new GameProgress();
         RoundDifficulty = Progress.Difficulty;
+        Character = Progress.Character;
         Level = 1;
         FlagStartX = DefaultFlagX;
         FlagStartY = DefaultFlagY;
@@ -456,6 +560,8 @@ internal sealed class GameWorld
         if (!state.IsValid()) throw new ArgumentException("Invalid saved round.", nameof(state));
         Level = state.Level;
         RoundDifficulty = state.RoundDifficulty ?? progress.Difficulty;
+        Character = state.Character ?? progress.Character;
+        progress.Character = Character;
         PlayerX = state.PlayerX;
         PlayerY = state.PlayerY;
         FlagStartX = state.FlagX;
@@ -485,6 +591,10 @@ internal sealed class GameWorld
         FlagCaveIndex = state.FlagCaveIndex;
         Shop = state.Shop;
         ShopCaveIndex = state.ShopCaveIndex;
+        Castle = state.Castle;
+        CastleBossDamage = state.CastleBossDamage;
+        CastleCleared = state.CastleCleared;
+        CastleGuardDamage = (int[])state.CastleGuardDamage.Clone();
         Breadcrumbs.Clear();
         Breadcrumbs.AddRange(state.Breadcrumbs);
         if (Walls.Count > 0)
@@ -492,11 +602,14 @@ internal sealed class GameWorld
             _reachable = new bool[GridSize * GridSize];
             CountUnreached(_navigationBlocked, _reachable, _navigationQueue, CellIndex(BaseX, BaseY / DepthScale));
         }
+        if (Castle is null && Caves.Count > 0) PlaceCastle();
+        ResetPrincessTrail();
     }
 
     internal RoundState CaptureRound(bool[] explored) => new()
     {
-        Level = Level, RoundDifficulty = RoundDifficulty, PlayerX = PlayerX, PlayerY = PlayerY, FlagX = FlagStartX, FlagY = FlagStartY,
+        Level = Level, RoundDifficulty = RoundDifficulty, Character = Character,
+        PlayerX = PlayerX, PlayerY = PlayerY, FlagX = FlagStartX, FlagY = FlagStartY,
         HasFlag = HasFlag, TimesCaught = TimesCaught, BowCooldown = BowCooldown, FacingX = FacingX,
         FacingY = FacingY, WalkPhase = WalkPhase, ShotAge = ShotAge, AimX = AimX, AimY = AimY,
         Drawing = _drawing, MoveBoostTimer = MoveBoostTimer, ShotBoostTimer = ShotBoostTimer,
@@ -507,6 +620,8 @@ internal sealed class GameWorld
         PowerUps = PowerUps.Select(ClonePowerUp).ToArray(),
         Treasure = Treasure.ToArray(), Hazards = Hazards.ToArray(), Landmarks = Landmarks.ToArray(),
         Caves = Caves.ToArray(), FlagCaveIndex = FlagCaveIndex, Shop = Shop, ShopCaveIndex = ShopCaveIndex,
+        Castle = Castle, CastleBossDamage = CastleBossDamage, CastleCleared = CastleCleared,
+        CastleGuardDamage = (int[])CastleGuardDamage.Clone(),
         Breadcrumbs = Breadcrumbs.ToArray(),
         Explored = (bool[])explored.Clone()
     };
@@ -520,14 +635,15 @@ internal sealed class GameWorld
     private static Enemy CloneEnemy(Enemy e) => new()
     {
         X = e.X, Y = e.Y, Heading = e.Heading, Timer = e.Timer, Chasing = e.Chasing, Speed = e.Speed,
-        Kind = e.Kind, BossForm = e.BossForm, HealthScale = e.HealthScale, StunTimer = e.StunTimer, ShotCooldown = e.ShotCooldown,
+        Kind = e.Kind, CastleGuard = e.CastleGuard, CastleRoom = e.CastleRoom,
+        BossForm = e.BossForm, HealthScale = e.HealthScale, StunTimer = e.StunTimer, ShotCooldown = e.ShotCooldown,
         SpecialCooldown = e.SpecialCooldown, SpecialCharge = e.SpecialCharge,
         ArmorHitsRemaining = e.ArmorHitsRemaining, DamageTaken = e.DamageTaken
     };
 
     private static Arrow CloneArrow(Arrow a) => new()
     {
-        X = a.X, Y = a.Y, Dx = a.Dx, Dy = a.Dy, Height = a.Height, Travelled = a.Travelled, Frost = a.Frost
+        X = a.X, Y = a.Y, Dx = a.Dx, Dy = a.Dy, Height = a.Height, Travelled = a.Travelled, Frost = a.Frost, Spell = a.Spell
     };
 
     private static PowerUp ClonePowerUp(PowerUp p) => new() { X = p.X, Y = p.Y, Kind = p.Kind };
@@ -556,6 +672,20 @@ internal sealed class GameWorld
     public int FlagCaveIndex { get; private set; }
     public bool IsCave { get; }
     public bool IsShop { get; }
+    public bool IsCastle { get; }
+    public CastleGate? Castle { get; private set; }
+    public int CastleBossDamage { get; private set; }
+    public bool CastleCleared { get; private set; }
+    public int[] CastleGuardDamage { get; private set; } = [];
+    public bool PendingCastle { get; private set; }
+    private bool _castleArmed;
+    internal const double CastleEntryRadius = 85;
+    internal const int CastleGuardCount = 4;
+    internal const double CastleHalfWidth = 750;
+    internal const double CastleHalfHeight = 1500;
+    internal const double CastleDoorY = BaseY + CastleHalfHeight - 80;
+    internal const double CastleSpawnY = CastleDoorY - 200;
+    internal const double CastleBossY = BaseY - 900;
     public ShopHut? Shop { get; private set; }
     // On the surface: which cave holds the shop hut, or -1 when the hut is on the surface (or there is no shop).
     public int ShopCaveIndex { get; private set; } = -1;
@@ -593,7 +723,7 @@ internal sealed class GameWorld
     public int Level { get; internal set; }
     public double PlayerBonus => Math.Pow(PlayerBonusPerLevel, Level - 1);
     private double FireBonus => 1 + GameProgress.SoftScaled(Progress.FireRateLevel, 0.05);
-    public double DrawTime => ArrowDrawTime * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
+    public double DrawTime => AttackWindup * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
     private bool _drawing;
 
     // Direction is in screen space (projected Y), so it matches where the player aims on screen.
@@ -606,7 +736,7 @@ internal sealed class GameWorld
             return false;
         }
 
-        BowCooldown = ArrowCooldown * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
+        BowCooldown = AttackCooldown * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
         ShotAge = 0;
         AimX = dirX / length;
         AimY = dirY / length;
@@ -627,19 +757,27 @@ internal sealed class GameWorld
         ShotBoostTimer = Math.Max(0, ShotBoostTimer - elapsedSeconds);
         FrostBoostTimer = Math.Max(0, FrostBoostTimer - elapsedSeconds);
         ShotAge += elapsedSeconds;
+        var existingArrowCount = Arrows.Count;
+        var releasedElapsed = elapsedSeconds;
         if (_drawing && ShotAge >= DrawTime)
         {
             _drawing = false;
-            // Release from the bow's center, ahead of the shoulder, so the arrow leaves where it was nocked.
+            releasedElapsed = Math.Min(elapsedSeconds, ShotAge - DrawTime);
             var directions = BurstReady ? BurstArrows : 1;
+            var burst = BurstReady;
             BurstReady = false;
-            for (var i = 0; i < directions; i++)
+            if (Character == CharacterClass.Swordsman) SwingSword(burst);
+            for (var i = 0; Character != CharacterClass.Swordsman && i < directions; i++)
             {
                 var angle = directions == 1 ? 0 : Math.Tau * i / directions;
                 var dirX = directions == 1 ? AimX : Math.Cos(Math.Atan2(AimY, AimX) + angle);
                 var dirY = directions == 1 ? AimY : Math.Sin(Math.Atan2(AimY, AimX) + angle);
-                var spawnX = PlayerX + BowScale * (BowShoulderX + BowReach * dirX);
-                var spawnY = PlayerY + BowScale * (BowShoulderY + BowReach * dirY);
+                var reach = Character == CharacterClass.Wizard ? 57 : BowReach;
+                var spawnX = PlayerX + BowScale * ((Character == CharacterClass.Wizard ? 14 : BowShoulderX) + reach * dirX);
+                var spawnY = PlayerY + BowScale * (BowShoulderY + reach * dirY);
+                if (Character == CharacterClass.Wizard &&
+                    FindTerrainHit(PlayerX, PlayerY, spawnX - PlayerX, 0) < 1)
+                    continue;
                 Arrows.Add(new Arrow
                 {
                     X = spawnX,
@@ -647,17 +785,18 @@ internal sealed class GameWorld
                     Dx = dirX,
                     Dy = dirY,
                     Height = PlayerY - spawnY,
-                    Frost = FrostBoostTimer > 0
+                    Frost = FrostBoostTimer > 0,
+                    Spell = Character == CharacterClass.Wizard
                 });
             }
         }
 
-        var arrowSpeed = ArrowSpeed * (ShotBoostTimer > 0 ? ShotBoostArrowSpeed : 1);
         for (var i = Arrows.Count - 1; i >= 0; i--)
         {
             var arrow = Arrows[i];
-            var remaining = arrowSpeed * elapsedSeconds;
-            var bounces = Level >= ArrowBounceLevel;
+            var arrowSpeed = (arrow.Spell ? 650 : ArrowSpeed) * (ShotBoostTimer > 0 ? ShotBoostArrowSpeed : 1);
+            var remaining = arrowSpeed * (i >= existingArrowCount ? releasedElapsed : elapsedSeconds);
+            var bounces = !arrow.Spell && Level >= ArrowBounceLevel;
             var hit = false;
             for (var bounce = 0; remaining > 0.000001 && bounce < 16; bounce++)
             {
@@ -666,22 +805,36 @@ internal sealed class GameWorld
                 var wallTime = double.PositiveInfinity;
                 var flipX = false;
                 var flipY = false;
-                foreach (var wall in Walls)
+                var groundY = (arrow.Y + arrow.Height) / DepthScale;
+                var groundDy = dy / DepthScale;
+                var firstX = TerrainCoordinate(Math.Min(arrow.X, arrow.X + dx));
+                var lastX = TerrainCoordinate(Math.Max(arrow.X, arrow.X + dx));
+                var firstY = TerrainCoordinate(Math.Min(groundY, groundY + groundDy));
+                var lastY = TerrainCoordinate(Math.Max(groundY, groundY + groundDy));
+                for (var cellY = firstY; cellY <= lastY; cellY++)
                 {
-                    if (SegmentBoxEntry(arrow.X, (arrow.Y + arrow.Height) / DepthScale,
-                        dx, dy / DepthScale, wall.Left, wall.Top, wall.Right, wall.Bottom,
-                        out var time, out var hitX, out var hitY, ignoreTangents: true))
+                    for (var cellX = firstX; cellX <= lastX; cellX++)
                     {
-                        if (time < wallTime - 0.000000001)
+                        if (_wallBuckets[cellY * TerrainGridSize + cellX] is not { } walls) continue;
+                        foreach (var index in walls)
                         {
-                            wallTime = time;
-                            flipX = hitX;
-                            flipY = hitY;
-                        }
-                        else if (Math.Abs(time - wallTime) < 0.000000001)
-                        {
-                            flipX |= hitX;
-                            flipY |= hitY;
+                            var wall = Walls[index];
+                            if (SegmentBoxEntry(arrow.X, groundY, dx, groundDy,
+                                wall.Left, wall.Top, wall.Right, wall.Bottom,
+                                out var time, out var hitX, out var hitY, ignoreTangents: true))
+                            {
+                                if (time < wallTime - 0.000000001)
+                                {
+                                    wallTime = time;
+                                    flipX = hitX;
+                                    flipY = hitY;
+                                }
+                                else if (Math.Abs(time - wallTime) < 0.000000001)
+                                {
+                                    flipX |= hitX;
+                                    flipY |= hitY;
+                                }
+                            }
                         }
                     }
                 }
@@ -690,6 +843,9 @@ internal sealed class GameWorld
                 var enemyTime = double.PositiveInfinity;
                 foreach (var enemy in Enemies)
                 {
+                    if (IsCastle && enemy.Kind == BatKind.Boss &&
+                        (CurrentCastleRoom != 2 || CastleGuardsRemaining > 0))
+                        continue;
                     var bossHitbox = enemy.Kind == BatKind.Boss ? 3.5 : 1;
                     if (!enemy.Defeated && SegmentBoxEntry(arrow.X, arrow.Y, dx, dy,
                         enemy.X - EnemyHitHalfWidth * bossHitbox,
@@ -707,7 +863,7 @@ internal sealed class GameWorld
                 arrow.Y += dy * fraction;
                 arrow.Travelled += remaining * fraction;
                 remaining *= 1 - fraction;
-                if ((!bounces && arrow.Travelled > ArrowRange) ||
+                if ((!bounces && arrow.Travelled > (arrow.Spell ? 1300 : ArrowRange)) ||
                     arrow.X < 0 || arrow.X > FieldSize || arrow.Y < 0 || arrow.Y > ProjectedHeight)
                 {
                     hit = true;
@@ -716,21 +872,8 @@ internal sealed class GameWorld
 
                 if (target is not null && enemyTime < wallTime)
                 {
-                    target.DamageTaken += 1 + Progress.DamageLevel;
-                    EnemyHit?.Invoke(target.X, target.Y, 1 + Progress.DamageLevel, target.Defeated);
-                    if (target.Defeated)
-                    {
-                        AwardGold(target.GoldReward);
-                    }
-                    else if (target.Kind == BatKind.Armored && target.ArmorHitsRemaining > 1)
-                    {
-                        target.ArmorHitsRemaining--;
-                    }
-                    else
-                    {
-                        target.StunTimer = StunDuration * (arrow.Frost ? FrostStunFactor : 1) *
-                            (target.Kind == BatKind.Scout ? 1.5 : target.Kind == BatKind.Boss ? 0.1 : 1);
-                    }
+                    DamageEnemy(target, (arrow.Spell ? 2 : 1) + Progress.DamageLevel, arrow.Frost);
+                    if (arrow.Spell) SplashSpell(target, arrow.Frost);
                     hit = true;
                     break;
                 }
@@ -761,8 +904,59 @@ internal sealed class GameWorld
     public double PlayerY { get; private set; } = BaseY;
     public bool HasFlag { get; private set; }
     public bool HasWon { get; private set; }
-    public double FlagX => HasFlag ? PlayerX : FlagStartX;
-    public double FlagY => HasFlag ? PlayerY : FlagStartY;
+    public double FlagX => HasFlag ? PrincessX : FlagStartX;
+    public double FlagY => HasFlag ? PrincessY : FlagStartY;
+    private readonly Queue<Breadcrumb> _princessTrail = new();
+    private double _princessTrailLength;
+    private bool _princessFollowing;
+    public double PrincessX { get; private set; }
+    public double PrincessY { get; private set; }
+    public double PrincessFacingX { get; private set; }
+    public double PrincessFacingY { get; private set; } = 1;
+    public double PrincessWalkPhase { get; private set; }
+
+    private void ResetPrincessTrail()
+    {
+        _princessTrail.Clear();
+        _princessTrailLength = 0;
+        _princessFollowing = false;
+        PrincessX = PlayerX;
+        PrincessY = PlayerY;
+    }
+
+    private void TrackPrincess(double startX, double startY, double endX, double endY)
+    {
+        if (!HasFlag) return;
+        if (!_princessFollowing)
+        {
+            PrincessX = startX;
+            PrincessY = startY;
+            _princessFollowing = true;
+        }
+        var distance = Math.Sqrt((endX - startX) * (endX - startX) + (endY - startY) * (endY - startY));
+        if (distance <= 0) return;
+        _princessTrail.Enqueue(new Breadcrumb(endX, endY));
+        _princessTrailLength += distance;
+        while (_princessTrailLength > 60.000001 && _princessTrail.TryPeek(out var next))
+        {
+            var dx = next.X - PrincessX;
+            var dy = next.Y - PrincessY;
+            var length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 0.000001)
+            {
+                _princessTrail.Dequeue();
+                continue;
+            }
+            var step = Math.Min(length, _princessTrailLength - 60);
+            PrincessFacingX = dx / length;
+            PrincessFacingY = dy / length;
+            PrincessX += PrincessFacingX * step;
+            PrincessY += PrincessFacingY * step;
+            PrincessWalkPhase += step * 0.06;
+            _princessTrailLength -= step;
+            if (step >= length) _princessTrail.Dequeue();
+        }
+    }
 
     public (double X, double Y)? DirectionToFlag
     {
@@ -778,9 +972,9 @@ internal sealed class GameWorld
     }
 
     public (double X, double Y)? DirectionToBase =>
-        !HasWon && LivingBoss is null && (HasFlag || (IsCave && !_flagPresent)) ? DirectionTo(BaseX, BaseY) : null;
+        !IsCastle && !HasWon && LivingBoss is null && (HasFlag || (IsCave && !_flagPresent)) ? DirectionTo(BaseX, BaseY) : null;
 
-    public Enemy? LivingBoss => Level % 5 == 0 ? Enemies.FirstOrDefault(e => e.Kind == BatKind.Boss && !e.Defeated) : null;
+    public Enemy? LivingBoss => IsCastle || Level % 5 == 0 ? Enemies.FirstOrDefault(e => e.Kind == BatKind.Boss && !e.Defeated) : null;
 
     // The hut itself when it is in this world, otherwise the cave that holds it.
     public (double X, double Y)? ShopTarget =>
@@ -791,7 +985,7 @@ internal sealed class GameWorld
     public (double X, double Y)? DirectionToShop => ShopTarget is { } t ? DirectionTo(t.X, t.Y) : null;
 
     public (double X, double Y)? DirectionToBoss =>
-        HasFlag && LivingBoss is { } boss ? DirectionTo(boss.X, boss.Y) : null;
+        !IsCastle && HasFlag && LivingBoss is { } boss ? DirectionTo(boss.X, boss.Y) : null;
 
     public void Move(double horizontal, double vertical, double elapsedSeconds)
     {
@@ -807,11 +1001,13 @@ internal sealed class GameWorld
         var hadFlag = HasFlag;
         FacingX = horizontal / length;
         FacingY = vertical / length;
-        var distance = Speed * PlayerBonus * (1 + GameProgress.SoftScaled(Progress.MovementLevel, 0.05)) *
+        var distance = Speed * CharacterMoveFactor * PlayerBonus * (1 + GameProgress.SoftScaled(Progress.MovementLevel, 0.05)) *
             (MoveBoostTimer > 0 ? MoveBoostFactor : 1) * (InHazard ? 0.6 : 1) * (PlayerSlowTimer > 0 ? 0.5 : 1) *
             elapsedSeconds / length;
         var targetX = Math.Clamp(PlayerX + horizontal * distance, PlayerMargin, FieldSize - PlayerMargin);
         var targetY = Math.Clamp(PlayerY + vertical * distance * DepthScale, PlayerMargin, ProjectedHeight - PlayerMargin);
+        if (IsCastle && CastleGuardsRemaining > 0 && PlayerY >= CastlePartitionY(1))
+            targetY = Math.Max(targetY, CastlePartitionY(1) + 18 + PlayerCollisionRadius * DepthScale);
         PlayerX = MoveAxis(PlayerX, targetX, PlayerY / DepthScale, horizontalAxis: true);
         ProcessSegment(oldX, oldY, PlayerX, oldY);
         CollectTreasure(oldX, oldY, PlayerX, PlayerY);
@@ -850,6 +1046,15 @@ internal sealed class GameWorld
             return;
         }
 
+        if (IsCastle)
+        {
+            PlayerX = Math.Clamp(PlayerX, BaseX - CastleHalfWidth + 50, BaseX + CastleHalfWidth - 50);
+            PlayerY = Math.Clamp(PlayerY, BaseY - CastleHalfHeight + 130, CastleDoorY + 45);
+            if (PlayerY < CastleDoorY - 60) _exitArmed = true;
+            else if (_exitArmed && PlayerY > CastleDoorY && Math.Abs(PlayerX - BaseX) < 100) ExitRequested = true;
+            return;
+        }
+
         if (Shop is { } hut)
         {
             var d = Distance(hut.X, hut.Y, PlayerX, PlayerY);
@@ -861,6 +1066,13 @@ internal sealed class GameWorld
         {
             _exitArmed |= Distance(PlayerX, PlayerY, BaseX, BaseY) > BaseRadius + 200;
             return;
+        }
+
+        if (Castle is { } castle)
+        {
+            var distance = Distance(castle.X, castle.Y, PlayerX, PlayerY);
+            if (distance > CastleEntryRadius + 200) _castleArmed = true;
+            else if (_castleArmed && distance < CastleEntryRadius) PendingCastle = true;
         }
 
         if (Caves.Count == 0 || HasFlag)
@@ -901,6 +1113,59 @@ internal sealed class GameWorld
         _shopArmed = false;
     }
 
+    internal void EnterCastleFrom(GameWorld surface)
+    {
+        TakePlayerState(surface);
+        HasFlag = surface.HasFlag;
+        PlayerX = BaseX;
+        PlayerY = CastleSpawnY;
+        ResetPrincessTrail();
+        _exitArmed = false;
+        ExitRequested = false;
+        EnemyProjectiles.Clear();
+        Puddles.Clear();
+        for (var i = 0; i < Enemies.Count; i++) ResetCastleEnemy(Enemies[i], i);
+    }
+
+    internal void RecordCastleBoss(GameWorld castle)
+    {
+        var boss = castle.Enemies[0];
+        CastleBossDamage = boss.DamageTaken;
+        CastleCleared = boss.Defeated;
+        CastleGuardDamage = castle.Enemies.Where(e => e.CastleGuard).Select(e => e.DamageTaken).ToArray();
+    }
+
+    internal void ReturnFromCastle(GameWorld castle)
+    {
+        TakePlayerState(castle);
+        HasFlag = castle.HasFlag;
+        RecordCastleBoss(castle);
+        if (Castle is { } gate)
+        {
+            PlayerX = gate.X;
+            PlayerY = gate.Y;
+        }
+        PendingCastle = false;
+        _castleArmed = false;
+        ResetPrincessTrail();
+    }
+
+    internal void CopyCastlePlayerToRound(RoundState state)
+    {
+        state.HasFlag = HasFlag;
+        state.TimesCaught = TimesCaught;
+        state.FacingX = FacingX;
+        state.FacingY = FacingY;
+        state.MoveBoostTimer = MoveBoostTimer;
+        state.ShotBoostTimer = ShotBoostTimer;
+        state.FrostBoostTimer = FrostBoostTimer;
+        state.BurstReady = BurstReady;
+        state.ShieldCharges = ShieldCharges;
+        state.Drawing = false;
+        state.ShotAge = 100;
+        state.BowCooldown = 0;
+    }
+
     internal void ReturnFromShop(GameWorld shop)
     {
         TakePlayerState(shop);
@@ -918,6 +1183,7 @@ internal sealed class GameWorld
     // Boosts and shields travel with the player between the surface and caves.
     internal void TakePlayerState(GameWorld from)
     {
+        HasFlag = from.HasFlag;
         MoveBoostTimer = from.MoveBoostTimer;
         ShotBoostTimer = from.ShotBoostTimer;
         FrostBoostTimer = from.FrostBoostTimer;
@@ -929,6 +1195,7 @@ internal sealed class GameWorld
         _drawing = false;
         ShotAge = 100;
         Arrows.Clear();
+        ResetPrincessTrail();
     }
 
     internal void ReturnFromCave(GameWorld cave, int caveIndex)
@@ -944,11 +1211,13 @@ internal sealed class GameWorld
             HasFlag = true;
             cave.DropFlag();
         }
+        ResetPrincessTrail();
     }
 
     private void DropFlag()
     {
         HasFlag = false;
+        ResetPrincessTrail();
         _flagPresent = true;
         (FlagStartX, FlagStartY) = FindOpenPosition(
             FlagEdgeMargin, PlayerCollisionRadius + PointClearance, FlagMinBaseDistance, 0);
@@ -1087,6 +1356,12 @@ internal sealed class GameWorld
             {
                 continue;
             }
+            if (IsCastle && (enemy.CastleGuard ? CurrentCastleRoom != enemy.CastleRoom :
+                CurrentCastleRoom != 2 || CastleGuardsRemaining > 0))
+            {
+                enemy.Chasing = false;
+                continue;
+            }
             if (enemy.StunTimer > 0)
             {
                 enemy.StunTimer = Math.Max(0, enemy.StunTimer - elapsedSeconds);
@@ -1135,6 +1410,14 @@ internal sealed class GameWorld
             {
                 enemy.X = MoveAxis(oldX, targetX, oldY / DepthScale, horizontalAxis: true);
                 enemy.Y = MoveAxis(oldY / DepthScale, targetY / DepthScale, enemy.X, horizontalAxis: false) * DepthScale;
+            }
+            if (IsCastle)
+            {
+                enemy.X = Math.Clamp(enemy.X, BaseX - CastleHalfWidth + 100, BaseX + CastleHalfWidth - 100);
+                var room = enemy.CastleGuard ? enemy.CastleRoom : 2;
+                var minimumY = room == 2 ? BaseY - CastleHalfHeight + 160 : CastlePartitionY(room) + 60;
+                var maximumY = room == 0 ? CastleDoorY - 100 : CastlePartitionY(room - 1) - 60;
+                enemy.Y = Math.Clamp(enemy.Y, minimumY, maximumY);
             }
             if (!enemy.PassesThroughTerrain && Distance(oldX, oldY, enemy.X, enemy.Y) < step * 0.3)
             {
@@ -1498,17 +1781,22 @@ internal sealed class GameWorld
         FrostBoostTimer = 0;
         BurstReady = false;
         PlayerX = BaseX;
-        PlayerY = BaseY;
+        PlayerY = IsCastle ? CastleSpawnY : BaseY;
         _exitArmed = false;
         Breadcrumbs.Clear();
         Breadcrumbs.Add(new Breadcrumb(BaseX, BaseY));
         _drawing = false;
         ShotAge = 100;
         EnemyProjectiles.Clear();
-        foreach (var other in Enemies)
+        for (var i = 0; i < Enemies.Count; i++)
         {
+            var other = Enemies[i];
             other.Chasing = false;
             other.Timer = 0;
+            if (IsCastle)
+            {
+                ResetCastleEnemy(other, i);
+            }
             if (other.HasStomp)
             {
                 other.SpecialCharge = 0;
@@ -1518,7 +1806,7 @@ internal sealed class GameWorld
         Puddles.Clear();
         PlayerSlowTimer = 0;
 
-        if (attacker is not null)
+        if (attacker is not null && !IsCastle)
         {
             (attacker.X, attacker.Y) = FindOpenPosition(200, PlayerCollisionRadius + 4, EnemyMinBaseDistance, 0);
         }
@@ -1529,12 +1817,13 @@ internal sealed class GameWorld
             {
                 DropFlag();
             }
-            else if (Caves.Count == 0)
+            else if (!IsCastle && Caves.Count == 0)
             {
                 (FlagStartX, FlagStartY) = FindOpenPosition(
                     FlagEdgeMargin, PlayerCollisionRadius + PointClearance, FlagMinBaseDistance, 0);
             }
         }
+        ResetPrincessTrail();
     }
 
     private void RepelEnemyProjectiles()
@@ -2018,7 +2307,7 @@ internal sealed class GameWorld
 
     public (double X, double Y) CameraOrigin(double viewportWidth, double viewportHeight) =>
         (CameraAxis(PlayerX, viewportWidth, FieldSize, HorizontalPadding, HorizontalPadding),
-         CameraAxis(PlayerY, viewportHeight, ProjectedHeight, TopPadding, BottomPadding));
+         CameraAxis(PlayerY - (IsCastle ? 180 : 0), viewportHeight, ProjectedHeight, TopPadding, BottomPadding));
 
     private void IndexTerrain()
     {
@@ -2213,8 +2502,9 @@ internal sealed class GameWorld
 
     private void ProcessSegment(double startX, double startY, double endX, double endY)
     {
-        if (IsShop)
+        if (IsShop || IsCastle)
         {
+            TrackPrincess(startX, startY, endX, endY);
             return;
         }
 
@@ -2224,7 +2514,9 @@ internal sealed class GameWorld
         if (flagEntry.HasValue)
         {
             HasFlag = true;
+            ResetPrincessTrail();
         }
+        TrackPrincess(startX, startY, endX, endY);
 
         if (IsCave)
         {
@@ -2239,10 +2531,10 @@ internal sealed class GameWorld
         var baseEntry = HasFlag
             ? SegmentEntry(startX, startY, endX, endY, BaseX, BaseY, BaseRadius, BaseRadius * DepthScale)
             : null;
-        if (LivingBoss is null && baseEntry.HasValue && (hadFlag || (flagEntry.HasValue && baseEntry.Value >= flagEntry.Value)))
+        if (LivingBoss is null && baseEntry.HasValue &&
+            Distance(PrincessX, PrincessY, BaseX, BaseY) <= BaseRadius &&
+            (hadFlag || (flagEntry.HasValue && baseEntry.Value >= flagEntry.Value)))
         {
-            PlayerX = startX + (endX - startX) * baseEntry.Value;
-            PlayerY = startY + (endY - startY) * baseEntry.Value;
             HasWon = true;
             Progress.UnlockedLevel = Math.Max(Progress.UnlockedLevel, Level + 1);
             AwardGold((int)Math.Min(int.MaxValue, 30L + 5L * Level));

@@ -10,6 +10,7 @@ internal static class EnemyChecks
         CheckContactRespawn();
         CheckFlagTeleport();
         CheckBow();
+        CheckFrameAndProjectileTiming();
         CheckPowerUps();
         CheckShieldAndFrost();
         CheckShieldKnockback();
@@ -23,6 +24,145 @@ internal static class EnemyChecks
         CheckCreatureUnlocks();
         CheckBossForms();
         CheckShops();
+        CheckCastleEncounter();
+    }
+
+    internal static void CheckCastleEncounter()
+    {
+        var explored = new bool[ExplorationMap.Size * ExplorationMap.Size];
+        foreach (var level in new[] { 1, 5, 20 })
+        {
+            var generated = new GameWorld(new Random(124 + level), level: level);
+            var gate = generated.Castle ?? throw new InvalidOperationException("Every overworld needs a castle.");
+            if (generated.Caves.Any(c => Distance(c.X, c.Y, gate.X, gate.Y) < 500) ||
+                generated.Shop is { } hut && Distance(hut.X, hut.Y, gate.X, gate.Y) < 500)
+                throw new InvalidOperationException("The castle must not overlap another entrance.");
+            var state = generated.CaptureRound(explored);
+            if (!state.IsValid() || new GameWorld(state, generated.Progress).Castle != gate)
+                throw new InvalidOperationException("The castle position must survive a save round-trip.");
+            state.Castle = null;
+            if (new GameWorld(state, generated.Progress).Castle is null)
+                throw new InvalidOperationException("Older saves need a castle when restored.");
+        }
+
+        var surfaceState = new GameWorld(new Random(42)).CaptureRound(explored);
+        var entrance = surfaceState.Castle!.Value;
+        surfaceState.PlayerX = entrance.X;
+        surfaceState.PlayerY = entrance.Y + 300;
+        surfaceState.Rocks = [];
+        surfaceState.Walls = [];
+        surfaceState.Enemies = [];
+        var progress = new GameProgress();
+        var surface = new GameWorld(surfaceState, progress);
+        surface.Move(0, -1, 0.01);
+        surface.Move(0, -1, 1.1);
+        if (!surface.PendingCastle)
+            throw new InvalidOperationException("Approaching the castle gate should enter the arena.");
+
+        var arena = GameWorld.CreateCastle(1, progress, 0, false);
+        arena.EnterCastleFrom(surface);
+        var boss = arena.Enemies.Single(e => e.Kind == BatKind.Boss);
+        if (!arena.IsCastle || boss.Kind != BatKind.Boss || boss.MaxHealth < 60 || arena.LivingBoss != boss)
+            throw new InvalidOperationException("The castle needs one high-health boss on every level.");
+        if (arena.CastleGuardsRemaining != 4 || arena.Walls.Count != 4 || arena.CurrentCastleRoom != 0)
+            throw new InvalidOperationException("The castle needs two guarded rooms before its boss room.");
+        arena.UpdateEnemies(0.01, 4000, 3000);
+        if (boss.Chasing || boss.SpecialCharge > 0 || arena.EnemyProjectiles.Count != 0)
+            throw new InvalidOperationException("The boss must wait in its own room.");
+        if (arena.Enemies.Where(e => e.CastleGuard && e.CastleRoom == 0).Any(e => !e.Chasing) ||
+            arena.Enemies.Where(e => e.CastleGuard && e.CastleRoom == 1).Any(e => e.Chasing))
+            throw new InvalidOperationException("Only guards in the player's room should engage.");
+        arena.Arrows.Add(new Arrow { X = boss.X, Y = boss.Y - 60, Dy = 1 });
+        arena.UpdateEnemies(0.01, 4000, 3000);
+        arena.Arrows.Clear();
+        if (boss.DamageTaken != 0)
+            throw new InvalidOperationException("The locked boss room must prevent sniping the boss early.");
+        MoveTo(arena, GameWorld.CastlePartitionDoorX(0), arena.PlayerY);
+        MoveTo(arena, arena.PlayerX, GameWorld.BaseY);
+        if (arena.CurrentCastleRoom != 1)
+            throw new InvalidOperationException("The first doorway must connect the guard rooms.");
+        MoveTo(arena, GameWorld.CastlePartitionDoorX(1), arena.PlayerY);
+        MoveTo(arena, arena.PlayerX, GameWorld.BaseY - 700);
+        if (arena.CurrentCastleRoom == 2)
+            throw new InvalidOperationException("The boss room stays locked until all guards are defeated.");
+        arena.Enemies[1].DamageTaken = 3;
+        surface.RecordCastleBoss(arena);
+        var guardSave = surface.CaptureRound(explored);
+        var guardReload = GameWorld.CreateCastle(1, progress, 0, false, guardSave.CastleGuardDamage);
+        if (!guardSave.IsValid() || guardReload.Enemies[1].DamageTaken != 3)
+            throw new InvalidOperationException("Guard damage must survive a checkpoint.");
+        foreach (var guard in arena.Enemies.Where(e => e.CastleGuard)) guard.DamageTaken = guard.MaxHealth;
+        MoveTo(arena, arena.PlayerX, GameWorld.BaseY - 700);
+        if (arena.CurrentCastleRoom != 2)
+            throw new InvalidOperationException("Defeating the guards must open the boss room.");
+        MoveTo(arena, GameWorld.BaseX, arena.PlayerY);
+        boss.Speed = 0;
+        boss.ShotCooldown = 0;
+        boss.SpecialCooldown = 100;
+        arena.UpdateEnemies(0.01, 4000, 3000);
+        if (arena.EnemyProjectiles.Count != 3)
+            throw new InvalidOperationException("The castle boss must fire an aimed volley.");
+        arena.EnemyProjectiles.Clear();
+        boss.ShotCooldown = 100;
+        boss.SpecialCooldown = 0;
+        arena.UpdateEnemies(0.01, 4000, 3000);
+        if (boss.SpecialCharge <= 0) throw new InvalidOperationException("The radial attack must be telegraphed.");
+        arena.UpdateEnemies(boss.ChargeTime + 0.01, 4000, 3000);
+        if (arena.EnemyProjectiles.Count != GameWorld.BossBlastCount)
+            throw new InvalidOperationException("The castle boss must fire a radial blast.");
+
+        boss.DamageTaken = 7;
+        surface.RecordCastleBoss(arena);
+        var partial = surface.CaptureRound(explored);
+        if (!partial.IsValid() || GameWorld.CreateCastle(1, progress, partial.CastleBossDamage, partial.CastleCleared)
+            .Enemies.Single(e => e.Kind == BatKind.Boss).DamageTaken != 7)
+            throw new InvalidOperationException("Boss damage must persist across saves.");
+        arena.EnemyProjectiles.Clear();
+        progress.DamageLevel = boss.MaxHealth;
+        arena.Arrows.Add(new Arrow { X = boss.X, Y = boss.Y - 60, Dy = 1 });
+        arena.UpdateEnemies(0.01, 4000, 3000);
+        if (!boss.Defeated || progress.Gold != 325)
+            throw new InvalidOperationException("Defeating the castle boss must award the bonus once.");
+        surface.RecordCastleBoss(arena);
+        var cleared = surface.CaptureRound(explored);
+        var saved = System.Text.Json.JsonSerializer.Serialize(new GameProgress { Gold = progress.Gold, Round = cleared });
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<GameProgress>(saved)
+            ?? throw new InvalidOperationException("The castle checkpoint could not be read.");
+        if (!loaded.IsValid() || loaded.Round?.Castle != entrance || !loaded.Round.CastleCleared)
+            throw new InvalidOperationException("Castle state must survive checkpoint serialization.");
+        var restored = new GameWorld(loaded.Round, progress);
+        var revisited = GameWorld.CreateCastle(1, progress, restored.CastleBossDamage, restored.CastleCleared);
+        revisited.UpdateEnemies(1);
+        if (!cleared.IsValid() || !revisited.Enemies.All(e => e.Defeated) || progress.Gold != 325)
+            throw new InvalidOperationException("A cleared castle must stay cleared without repeating its reward.");
+
+        revisited.EnterCastleFrom(surface);
+        revisited.Move(0, -1, 0.05);
+        revisited.Move(0, 1, 2);
+        if (!revisited.ExitRequested) throw new InvalidOperationException("The south door must lead out of the castle.");
+        surface.ReturnFromCastle(revisited);
+        if (surface.PendingCastle || surface.PlayerX != entrance.X || surface.PlayerY != entrance.Y)
+            throw new InvalidOperationException("Leaving must return the player safely to the entrance.");
+
+        surfaceState.HasFlag = true;
+        var flagSurface = new GameWorld(surfaceState, new GameProgress());
+        var flagArena = GameWorld.CreateCastle(1, flagSurface.Progress, 0, false);
+        flagArena.EnterCastleFrom(flagSurface);
+        if (!flagArena.HasFlag) throw new InvalidOperationException("The flag must follow the player into the castle.");
+        flagArena.EnemyProjectiles.Add(new EnemyProjectile
+            { X = flagArena.PlayerX, Y = flagArena.PlayerY, Dx = 1, Speed = 1 });
+        flagArena.UpdateEnemies(0.01);
+        var snapshot = flagSurface.CaptureRound(explored);
+        flagArena.CopyCastlePlayerToRound(snapshot);
+        flagSurface.ReturnFromCastle(flagArena);
+        if (snapshot.HasFlag || flagSurface.HasFlag)
+            throw new InvalidOperationException("Losing the flag in the castle must persist on exit and save.");
+    }
+
+    private static void MoveTo(GameWorld world, double x, double y)
+    {
+        world.Move(Math.Sign(x - world.PlayerX), 0, Math.Abs(x - world.PlayerX) / GameWorld.Speed);
+        world.Move(0, Math.Sign(y - world.PlayerY), Math.Abs(y - world.PlayerY) / GameWorld.DepthScale / GameWorld.Speed);
     }
 
     private static void CheckShops()
@@ -337,6 +477,31 @@ internal static class EnemyChecks
         }
         Near(three.PlayerBonus, 1.03 * 1.03, "Player bonus grows 3% per level");
         Near(three.DrawTime, one.DrawTime / three.PlayerBonus, "Level bonus speeds up drawing");
+    }
+
+    internal static void CheckFrameAndProjectileTiming()
+    {
+        var singleStep = new GameWorld([]);
+        var splitStep = new GameWorld([]);
+        singleStep.Fire(1, 0);
+        splitStep.Fire(1, 0);
+        singleStep.UpdateEnemies(0.25);
+        splitStep.UpdateEnemies(0.1);
+        splitStep.UpdateEnemies(0.15);
+        var spawnX = GameWorld.BaseX + GameWorld.BowScale * (GameWorld.BowShoulderX + GameWorld.BowReach);
+        Near(singleStep.Arrows.Single().X, spawnX + GameWorld.ArrowSpeed * (0.25 - GameWorld.ArrowDrawTime),
+            "A newly released arrow moves only for its time in flight");
+        Near(splitStep.Arrows.Single().X, singleStep.Arrows.Single().X,
+            "Arrow flight is independent of frame partitioning");
+
+        var groundY = GameWorld.BaseY / GameWorld.DepthScale;
+        var wall = new Wall(8190, groundY - 100, 8230, groundY + 100);
+        var world = new GameWorld([], [], new Random(1), [wall]) { Level = GameWorld.ArrowBounceLevel };
+        world.Arrows.Add(new Arrow { X = 7900, Y = GameWorld.BaseY, Dx = 1 });
+        world.UpdateEnemies(0.5);
+        if (world.Arrows.Count != 1 || world.Arrows[0].Dx != -1)
+            throw new InvalidOperationException("An arrow crossing terrain cells must bounce off the wall.");
+        Near(world.Arrows[0].X, 8190 - (450 - 290), "A bounce preserves remaining travel");
     }
 
     private static void CheckWalls()
@@ -692,8 +857,8 @@ internal static class EnemyChecks
             throw new InvalidOperationException("A shot released during the frost boost should be a frost arrow.");
         }
 
-        frost.UpdateEnemies(0.3, 100, 100);
-        Near(target.StunTimer, GameWorld.StunDuration * GameWorld.FrostStunFactor - 0.3,
+        frost.UpdateEnemies(0.5, 100, 100);
+        Near(target.StunTimer, GameWorld.StunDuration * GameWorld.FrostStunFactor - 0.5,
             "Frost arrows keep their doubled stun after the boost expires");
         if (frost.FrostBoostTimer != 0)
         {

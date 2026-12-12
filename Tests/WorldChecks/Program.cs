@@ -1,5 +1,25 @@
 using ArchersAdventure;
 
+if (args.Contains("--character-checks"))
+{
+    CharacterChecks.Run();
+    Console.WriteLine("Character combat and persistence checks passed.");
+    return;
+}
+if (args.Contains("--castle-checks"))
+{
+    EnemyChecks.CheckCastleEncounter();
+    Console.WriteLine("Castle encounter checks passed.");
+    return;
+}
+
+if (args.Contains("--frame-checks"))
+{
+    EnemyChecks.CheckFrameAndProjectileTiming();
+    Console.WriteLine("Frame and projectile checks passed.");
+    return;
+}
+
 const double viewportWidth = 1000;
 const double viewportHeight = 600;
 
@@ -90,7 +110,13 @@ if (!flagWorld.HasFlag || flagWorld.DirectionToFlag is not null)
 
 flagWorld.Move(0, 1, 1);
 Near(flagWorld.FlagX, flagWorld.PlayerX, "Collected flag follows horizontally");
-Near(flagWorld.FlagY, flagWorld.PlayerY, "Collected flag follows vertically");
+Near(flagWorld.FlagY, flagWorld.PlayerY - 60, "The princess follows behind rather than being carried");
+var followerX = flagWorld.FlagX;
+var followerY = flagWorld.FlagY;
+flagWorld.Move(0, 0, 1);
+Near(flagWorld.FlagX, followerX, "The princess stops when the player stops horizontally");
+Near(flagWorld.FlagY, followerY, "The princess stops when the player stops vertically");
+CheckPrincessRoute();
 if (!flagWorld.HasFlag)
 {
     throw new InvalidOperationException("Moving away must not drop the flag.");
@@ -135,12 +161,15 @@ if (round.HasWon)
 }
 
 round.Move(0, 1, 10.0 / 330);
+if (round.HasWon)
+    throw new InvalidOperationException("Reaching home without the following princess must not win.");
+round.Move(0, 1, (GameWorld.BaseY - round.PlayerY) / GameWorld.DepthScale / 330);
 if (!round.HasWon || !round.HasFlag || round.DirectionToBase is not null)
 {
     throw new InvalidOperationException("Returning the flag to the base should win the round.");
 }
 
-Near(round.PlayerY, GameWorld.BaseY - GameWorld.BaseRadius * GameWorld.DepthScale, "Win occurs at the base edge");
+Near(round.PlayerY, GameWorld.BaseY, "The player leads the princess into the home zone");
 var wonX = round.PlayerX;
 var wonY = round.PlayerY;
 round.Move(1, 1, 1);
@@ -161,7 +190,37 @@ CheckCaves();
 EnemyChecks.Run();
 NewFeaturesChecks.Run();
 await CheckSaveQueue();
-Console.WriteLine("World movement, camera, flag, base, win, rock, and enemy checks passed.");
+CharacterChecks.Run();
+Console.WriteLine("World movement, camera, flag, base, win, rock, enemy, and character checks passed.");
+
+static void CheckPrincessRoute()
+{
+    var explored = new bool[ExplorationMap.Size * ExplorationMap.Size];
+    var state = new GameWorld(Array.Empty<Rock>()).CaptureRound(explored);
+    state.HasFlag = true;
+    state.PlayerX = GameWorld.BaseX + 1000;
+    state.PlayerY = GameWorld.BaseY;
+    state.Walls = [new Wall(state.PlayerX + 120, (state.PlayerY - 80) / GameWorld.DepthScale,
+        state.PlayerX + 140, (state.PlayerY + 80) / GameWorld.DepthScale)];
+    var escort = new GameWorld(state, new GameProgress());
+    Near(escort.FlagX, escort.PlayerX, "A resumed princess rejoins the player");
+    escort.Move(1, 0, 90.0 / GameWorld.Speed);
+    var cornerX = escort.PlayerX;
+    escort.Move(0, 1, 30.0 / GameWorld.DepthScale / GameWorld.Speed);
+    Near(escort.FlagY, state.PlayerY, "The princess follows the old segment before turning");
+    Near(escort.FlagX, cornerX - 30, "The princess does not cut across the corner");
+    escort.Move(0, 1, 120.0 / GameWorld.DepthScale / GameWorld.Speed);
+    Near(escort.FlagX, cornerX, "The princess turns along the player's route");
+    escort.Move(1, 0, 200.0 / GameWorld.Speed);
+    Near(escort.FlagY, escort.PlayerY, "The princess goes around the wall");
+    Near(escort.FlagX, escort.PlayerX - 60, "The princess keeps her following distance");
+    var shop = GameWorld.CreateShop(5, escort.Progress);
+    shop.TakePlayerState(escort);
+    if (!shop.HasFlag) throw new InvalidOperationException("The princess must accompany the player into the shop.");
+    var restored = new GameWorld(escort.CaptureRound(explored), escort.Progress);
+    if (!restored.HasFlag || restored.FlagX != restored.PlayerX || restored.FlagY != restored.PlayerY)
+        throw new InvalidOperationException("Saving an escort must retain the princess.");
+}
 
 static void CheckCaves()
 {

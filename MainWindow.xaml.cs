@@ -36,7 +36,7 @@ public partial class MainWindow : Window
             if (_savedLevel > 1 || _progress.Round is not null)
             {
                 Playfield.Pause();
-                CheckpointTitle.Text = $"Resume level {_progress.Round?.Level ?? _savedLevel}?";
+                CheckpointTitle.Text = $"Resume level {_progress.Round?.Level ?? _savedLevel}?\n{_progress.Round?.Character ?? _progress.Character}";
                 CheckpointOverlay.Visibility = Visibility.Visible;
                 Loaded += (_, _) => ResumeButton.Focus();
             }
@@ -49,7 +49,12 @@ public partial class MainWindow : Window
         }
 
         Playfield.SetProgress(_progress);
-        _roundStarted = _savedLevel <= 1 && _progress.Round is null;
+        _roundStarted = false;
+        if (_savedLevel <= 1 && _progress.Round is null)
+        {
+            Playfield.Pause();
+            Loaded += (_, _) => ShowCharacterSelection();
+        }
         DifficultyChoice.SelectedIndex = (int)_progress.Difficulty;
         _difficultyReady = true;
         Playfield.ProgressChanged += (_, _) => QueueSave(_progress);
@@ -67,7 +72,10 @@ public partial class MainWindow : Window
         Loaded += (_, _) => Playfield.SetWindowActive(IsActive);
         Playfield.FlagCollected += (_, _) => UpdateObjective();
         Playfield.FlagLost += (_, _) =>
-            ObjectiveText.Text = "CAUGHT! THE FLAG RETURNED TO ITS CAVE - FIND THE FLAG CAVE";
+        {
+            if (Playfield.InCastle) UpdateObjective();
+            else ObjectiveText.Text = "CAUGHT! THE PRINCESS RETURNED TO HER CAVE - FIND HER AGAIN";
+        };
         Playfield.LocationChanged += (_, _) => UpdateObjective();
         Playfield.ShopRequested += (_, _) =>
         {
@@ -78,14 +86,15 @@ public partial class MainWindow : Window
         };
         Playfield.BossDefeated += (_, _) =>
         {
-            if (Playfield.HasFlag) ObjectiveText.Text = "BOSS DEFEATED - RETURN THE FLAG TO THE BLUE BASE";
+            if (Playfield.InCastle) UpdateObjective();
+            else if (Playfield.HasFlag) ObjectiveText.Text = "BOSS DEFEATED - ESCORT THE PRINCESS HOME";
         };
         Playfield.RoundWon += (_, _) =>
         {
             _roundStarted = false;
             var next = Playfield.Level + 1;
             _savedLevel = Math.Max(_savedLevel, _progress.UnlockedLevel);
-            ObjectiveText.Text = "FLAG RETURNED";
+            ObjectiveText.Text = "PRINCESS HOME SAFE";
             VictoryTitle.Text = $"Level {Playfield.Level} complete!";
             VictoryDetail.Text = $"Level {next}: +1 enemy, enemies 2% faster, you get +3% speed and fire rate." +
                 (next >= 2 ? " Walls now block the way." : string.Empty);
@@ -97,14 +106,20 @@ public partial class MainWindow : Window
 
     private void UpdateObjective()
     {
-        if (Playfield.InShop)
+        if (Playfield.InCastle)
+            ObjectiveText.Text = Playfield.CastleGuardsRemaining > 0
+                ? $"CASTLE - DEFEAT {Playfield.CastleGuardsRemaining} GUARDS TO OPEN THE BOSS ROOM"
+                : Playfield.CastleBossAlive
+                ? "CASTLE BOSS - DODGE ITS ATTACKS AND FIGHT FOR GOLD"
+                : "CASTLE CLEARED - LEAVE THROUGH THE SOUTH DOOR";
+        else if (Playfield.InShop)
             ObjectiveText.Text = "SAFE ZONE - TRADE WITH THE SHOPKEEPER (E), THEN LEAVE BY THE DOOR";
         else if (Playfield.HasFlag)
-            ObjectiveText.Text = Playfield.InCave ? "FLAG FOUND - RETURN TO THE CAVE EXIT" :
-                Playfield.BossAlive ? "DEFEAT THE BOSS, THEN RETURN THE FLAG" : "RETURN THE FLAG TO THE BLUE BASE";
+            ObjectiveText.Text = Playfield.InCave ? "PRINCESS FOLLOWING - LEAD HER TO THE CAVE EXIT" :
+                Playfield.BossAlive ? "DEFEAT THE BOSS, THEN ESCORT THE PRINCESS" : "ESCORT THE PRINCESS TO THE BLUE HOME";
         else
-            ObjectiveText.Text = Playfield.InCave ? "SEARCH THE CAVE FOR THE FLAG - THE EXIT IS AT THE LIGHT" :
-                $"LEVEL {Playfield.Level}: FIND THE FLAG CAVE";
+            ObjectiveText.Text = Playfield.InCave ? "FIND THE PRINCESS - THE EXIT IS AT THE LIGHT" :
+                $"LEVEL {Playfield.Level}: FIND THE PRINCESS'S CAVE";
     }
 
     private async void ResumeButton_Click(object sender, RoutedEventArgs e) =>
@@ -118,7 +133,60 @@ public partial class MainWindow : Window
         Playfield.Focus();
     }
 
-    private async void StartFreshButton_Click(object sender, RoutedEventArgs e) => await StartLevelAsync(1, false);
+    private void StartFreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTask is null && !_closingInProgress) ShowCharacterSelection();
+    }
+
+    private void ShowCharacterSelection()
+    {
+        Playfield.Pause();
+        _roundStarted = false;
+        CheckpointOverlay.Visibility = Visibility.Collapsed;
+        IntroOverlay.Visibility = Visibility.Collapsed;
+        CharacterChoices.Items.Clear();
+        foreach (var character in Enum.GetValues<CharacterClass>())
+        {
+            var content = new StackPanel { Width = 156 };
+            content.Children.Add(new Image { Source = GameField.RenderCharacterIcon(character), Height = 160 });
+            content.Children.Add(new TextBlock
+            {
+                Text = character.ToString(), FontWeight = FontWeights.Bold, FontSize = 19,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 6)
+            });
+            content.Children.Add(new TextBlock
+            {
+                Text = character switch
+                {
+                    CharacterClass.Swordsman => "Sword and shield\nCleave nearby enemies\nFlurry / Whirlwind / Frost blade",
+                    CharacterClass.Wizard => "Crystal staff\nFireballs with splash damage\nQuick cast / Nova / Frost magic",
+                    _ => "Longbow and quiver\nFast ranged arrows\nRapid fire / Burst / Frost arrows"
+                },
+                TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontSize = 12
+            });
+            var button = new Button
+            {
+                Content = content, Tag = character, Padding = new Thickness(12), Margin = new Thickness(6),
+                Background = System.Windows.Media.Brushes.LightSlateGray
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, $"Choose {character}");
+            button.Click += CharacterChoice_Click;
+            CharacterChoices.Items.Add(button);
+        }
+        CharacterOverlay.Visibility = Visibility.Visible;
+        ((Button)CharacterChoices.Items[0]).Focus();
+    }
+
+    private async void CharacterChoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (CharacterOverlay.Visibility != Visibility.Visible || _roundStarted ||
+            _loadingTask is not null || _closingInProgress || sender is not Button { Tag: CharacterClass character })
+            return;
+        var previous = _progress.Character;
+        _progress.Character = character;
+        await StartLevelAsync(1, false);
+        if (CharacterOverlay.Visibility == Visibility.Visible) _progress.Character = previous;
+    }
 
     private async Task StartLevelAsync(int level, bool nextRound, RoundState? resume = null)
     {
@@ -141,6 +209,7 @@ public partial class MainWindow : Window
                 await Playfield.StartAtLevelAsync(level);
             CheckpointOverlay.Visibility = Visibility.Collapsed;
             VictoryOverlay.Visibility = Visibility.Collapsed;
+            CharacterOverlay.Visibility = Visibility.Collapsed;
             UpdateObjective();
             _roundStarted = true;
             _ = QueueSave(_progress);
@@ -160,7 +229,7 @@ public partial class MainWindow : Window
     private void ShowIntro()
     {
         Playfield.Pause();
-        IntroTitle.Text = $"Level {Playfield.Level}";
+        IntroTitle.Text = $"Level {Playfield.Level} - {_progress.Character}";
         IntroEnemies.Items.Clear();
         foreach (var enemy in Playfield.EnemyKinds)
         {
@@ -251,9 +320,9 @@ public partial class MainWindow : Window
     {
         ShopGoldText.Text = $"GOLD: {_progress.Gold}" + (_purchaseTask is null ? "" : "  (saving...)");
         ShopLeaveButton.IsEnabled = _purchaseTask is null && !_closingInProgress;
-        UpdateButton(DamageButton, UpgradeKind.Damage, "Arrow damage (+1)");
+        UpdateButton(DamageButton, UpgradeKind.Damage, GameWorld.AttackName(_progress.Character));
         UpdateButton(MovementButton, UpgradeKind.Movement, "Movement speed (+5%)");
-        UpdateButton(FireRateButton, UpgradeKind.FireRate, "Fire rate (+5%)");
+        UpdateButton(FireRateButton, UpgradeKind.FireRate, "Attack rate (+5%)");
         UpdateButton(ShieldButton, UpgradeKind.Shield, "Shield charges (+1)");
     }
 

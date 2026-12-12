@@ -84,7 +84,7 @@
                     CornerRadius="12">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="FLAG SECURED"
+                    <TextBlock Text="PRINCESS RESCUED"
                                HorizontalAlignment="Center"
                                Foreground="#81DFF7"
                                FontWeight="Bold"
@@ -97,7 +97,7 @@
                                FontWeight="Bold"
                                FontSize="30" />
                     <TextBlock x:Name="VictoryDetail"
-                               Text="You brought the flag back to base."
+                               Text="You escorted the princess safely home."
                                Margin="0,10,0,22"
                                HorizontalAlignment="Center"
                                TextAlignment="Center"
@@ -166,7 +166,7 @@
                 <StackPanel>
                     <TextBlock Text="THE SHOPKEEPER" HorizontalAlignment="Center"
                                Foreground="#81DFF7" FontWeight="Bold" FontSize="12" />
-                    <TextBlock Text="&quot;Fine wares for a fine archer.&quot;" Margin="0,8,0,12"
+                    <TextBlock Text="&quot;Fine wares for a fine adventurer.&quot;" Margin="0,8,0,12"
                                HorizontalAlignment="Center" Foreground="#B4C7CA" FontStyle="Italic" FontSize="13" />
                     <TextBlock x:Name="ShopGoldText" Margin="0,0,0,4" HorizontalAlignment="Center"
                                Foreground="#F6CA4C" FontWeight="Bold" FontSize="18" />
@@ -210,6 +210,28 @@
             <TextBlock Text="PAUSED" HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="#F3F6F7" FontWeight="Bold" FontSize="24" />
         </Grid>
+        <Grid x:Name="CharacterOverlay" Grid.Row="1" Background="#ED0C1218" Visibility="Collapsed">
+            <Border MaxWidth="650" Padding="22" Margin="12"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="#17242A" BorderBrush="#41626A" BorderThickness="1" CornerRadius="12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="CHOOSE YOUR ADVENTURER" Foreground="#F3F6F7"
+                                   FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" />
+                        <TextBlock Text="Fresh game - level 1. Your character stays with you on every later level."
+                                   Margin="0,8,0,14" Foreground="#B4C7CA" TextWrapping="Wrap"
+                                   TextAlignment="Center" FontSize="12" />
+                        <ItemsControl x:Name="CharacterChoices" HorizontalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <TextBlock Text="Select a character to begin. WASD moves; click or Space attacks."
+                                   Margin="0,14,0,0" Foreground="#81DFF7" TextAlignment="Center" FontSize="12" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
         <Grid x:Name="LoadingOverlay" Grid.Row="1" Background="#D90C1218" Visibility="Collapsed">
             <TextBlock Text="Preparing the next field..."
                        HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -241,7 +263,7 @@
                 <Border Margin="5,0,0,0" Padding="8,5" Background="#1B272E" CornerRadius="5">
                     <TextBlock Text="D" Foreground="#E4EAEC" FontWeight="Bold" />
                 </Border>
-                <TextBlock Text="WASD move  /  Hold click or Space: shoot  /  Tab: map  /  B: trail  /  M: sound"
+                <TextBlock Text="WASD move  /  Hold click or Space: attack  /  Tab: map  /  B: trail  /  M: sound"
                            Margin="12,0,0,0"
                            VerticalAlignment="Center"
                            FontSize="12"
@@ -251,7 +273,7 @@
             <TextBlock x:Name="ObjectiveText"
                        Grid.Column="1"
                        VerticalAlignment="Center"
-                       Text="FIND AND COLLECT THE FLAG"
+                       Text="FIND THE PRINCESS AND ESCORT HER HOME"
                        FontSize="10"
                        FontWeight="SemiBold"
                        Foreground="#63777F" />

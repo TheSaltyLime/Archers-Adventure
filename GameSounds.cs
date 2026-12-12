@@ -4,13 +4,15 @@ using System.Text;
 
 namespace ArchersAdventure;
 
-internal enum GameSound { Bow, Pickup, Bat }
+internal enum GameSound { Bow, Pickup, Bat, Sword, Spell }
 
 internal static class GameSounds
 {
     private static readonly SoundPlayer Bow = Create(GameSound.Bow);
     private static readonly SoundPlayer Pickup = Create(GameSound.Pickup);
     private static readonly SoundPlayer Bat = Create(GameSound.Bat);
+    private static readonly SoundPlayer Sword = Create(GameSound.Sword);
+    private static readonly SoundPlayer Spell = Create(GameSound.Spell);
 
     public static void Play(GameSound sound) =>
         (sound switch
@@ -18,6 +20,8 @@ internal static class GameSounds
             GameSound.Bow => Bow,
             GameSound.Pickup => Pickup,
             GameSound.Bat => Bat,
+            GameSound.Sword => Sword,
+            GameSound.Spell => Spell,
             _ => throw new ArgumentOutOfRangeException(nameof(sound))
         }).Play();
 
@@ -50,12 +54,14 @@ internal static class GameSounds
                 {
                     GameSound.Bow => 210.0,
                     GameSound.Pickup => 550 + time * 1500,
+                    GameSound.Sword => 700 - time * 2800,
+                    GameSound.Spell => 330 + time * 2200,
                     _ => 1100 - time * 2400
                 };
                 phase += Math.Tau * frequency / rate;
                 var envelope = Math.Min(1, time * 100) * Math.Exp(-time * (sound == GameSound.Bow ? 25 : 10));
                 var tone = Math.Sin(phase);
-                if (sound == GameSound.Bow)
+                if (sound is GameSound.Bow or GameSound.Sword)
                 {
                     tone = 0.65 * tone + 0.35 * (random.NextDouble() * 2 - 1);
                 }

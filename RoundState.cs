@@ -6,6 +6,7 @@ internal sealed class RoundState
 {
     [JsonRequired] public int Level { get; set; }
     public Difficulty? RoundDifficulty { get; set; }
+    public CharacterClass? Character { get; set; }
     [JsonRequired] public double PlayerX { get; set; }
     [JsonRequired] public double PlayerY { get; set; }
     [JsonRequired] public double FlagX { get; set; }
@@ -38,6 +39,10 @@ internal sealed class RoundState
     public int FlagCaveIndex { get; set; }
     public ShopHut? Shop { get; set; }
     public int ShopCaveIndex { get; set; } = -1;
+    public CastleGate? Castle { get; set; }
+    public int CastleBossDamage { get; set; }
+    public bool CastleCleared { get; set; }
+    public int[] CastleGuardDamage { get; set; } = [];
     [JsonRequired] public Breadcrumb[] Breadcrumbs { get; set; } = [];
     [JsonRequired] public bool[] Explored { get; set; } = [];
 
@@ -47,6 +52,7 @@ internal sealed class RoundState
             x >= 0 && x <= GameWorld.FieldSize && y >= 0 && y <= GameWorld.ProjectedHeight;
         static bool Nonnegative(double value) => double.IsFinite(value) && value >= 0;
         return Level >= 1 && (RoundDifficulty is null || Enum.IsDefined(RoundDifficulty.Value)) &&
+            (Character is null || Enum.IsDefined(Character.Value)) &&
             Position(PlayerX, PlayerY) && Position(FlagX, FlagY) && TimesCaught >= 0 &&
             Nonnegative(BowCooldown) && double.IsFinite(FacingX) && double.IsFinite(FacingY) &&
             Nonnegative(WalkPhase) && Nonnegative(ShotAge) && double.IsFinite(AimX) && double.IsFinite(AimY) &&
@@ -58,6 +64,7 @@ internal sealed class RoundState
                 w.Top >= 0 && w.Bottom <= GameWorld.FieldSize && w.Left <= w.Right && w.Top <= w.Bottom) &&
             Enemies is not null && Enemies.Length <= 5000 && Enemies.All(e => e is not null && Position(e.X, e.Y) &&
                 Enum.IsDefined(e.Kind) && Nonnegative(e.Speed) && Nonnegative(e.StunTimer) && Nonnegative(e.ShotCooldown) &&
+                (!e.CastleGuard || e.CastleRoom is 0 or 1) &&
                 Nonnegative(e.SpecialCooldown) && Nonnegative(e.SpecialCharge) &&
                 e.SpecialCharge <= GameWorld.BossSpecialChargeTime &&
                 double.IsFinite(e.Heading) && double.IsFinite(e.Timer) && e.ArmorHitsRemaining is >= 0 and <= 2 && e.DamageTaken >= 0) &&
@@ -77,6 +84,9 @@ internal sealed class RoundState
                 (Caves.Length == 0 || FlagCaveIndex >= 0 && FlagCaveIndex < Caves.Length) &&
             (Shop is null || Position(Shop.Value.X, Shop.Value.Y)) &&
             ShopCaveIndex >= -1 && ShopCaveIndex < Caves.Length &&
+            (Castle is null || Position(Castle.Value.X, Castle.Value.Y)) && CastleBossDamage >= 0 &&
+            CastleGuardDamage is not null && CastleGuardDamage.Length <= GameWorld.CastleGuardCount &&
+                CastleGuardDamage.All(d => d >= 0) &&
             Breadcrumbs is not null && Breadcrumbs.Length <= 100000 && Breadcrumbs.All(b => Position(b.X, b.Y)) &&
             Explored is not null && Explored.Length == ExplorationMap.Size * ExplorationMap.Size;
     }

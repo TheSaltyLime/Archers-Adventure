@@ -38,11 +38,20 @@ public sealed partial class GameField
     private static readonly Brush CrystalHighlightBrush = CreateBrush(235, 252, 255, 200);
 
     private static readonly Dictionary<Wall, Drawing> CaveWallCache = [];
+    private static readonly Dictionary<(int X, int Y), Drawing> CaveGroundCache = [];
 
     private void CheckCaveTransition()
     {
         if (_transitioning) return;
-        if (_world.IsShop || _world.PendingShop)
+        if (_world.IsCastle)
+        {
+            if (_world.ExitRequested) ExitCastle();
+        }
+        else if (_world.PendingCastle)
+        {
+            EnterCastle();
+        }
+        else if (_world.IsShop || _world.PendingShop)
         {
             CheckShopTransition();
         }
@@ -59,7 +68,7 @@ public sealed partial class GameField
     private async Task EnterCaveAsync(int index)
     {
         _transitioning = true;
-        _timer.Stop();
+        StopFrames();
         try
         {
             var surface = _world;
@@ -121,19 +130,46 @@ public sealed partial class GameField
         ClearInput();
         _lastFrameTimestamp = Stopwatch.GetTimestamp();
         InvalidateVisual();
-        if (!_paused && _windowActive && IsLoaded) _timer.Start();
+        if (!_paused && _windowActive && IsLoaded) StartFrames();
     }
 
     private static void DrawCaveGround(DrawingContext dc, double left, double top, double right, double bottom)
     {
         const double cell = 160;
-        var startX = Math.Max(0, (int)(left / cell));
-        var startY = Math.Max(0, (int)(top / cell));
-        var endX = Math.Min(GameWorld.FieldSize / cell, right / cell);
-        var endY = Math.Min(GameWorld.ProjectedHeight / cell, bottom / cell);
-        for (var cy = startY; cy < endY; cy++)
+        const int cellsPerPatch = 4;
+        const double patch = cell * cellsPerPatch;
+        var startX = Math.Max(0, (int)(left / patch));
+        var startY = Math.Max(0, (int)(top / patch));
+        var endX = Math.Min((int)Math.Ceiling(GameWorld.FieldSize / patch), (int)Math.Ceiling(right / patch));
+        var endY = Math.Min((int)Math.Ceiling(GameWorld.ProjectedHeight / patch), (int)Math.Ceiling(bottom / patch));
+        if (CaveGroundCache.Count > 800)
         {
-            for (var cx = startX; cx < endX; cx++)
+            foreach (var key in CaveGroundCache.Keys.Where(key =>
+                key.X < startX - 1 || key.X > endX || key.Y < startY - 1 || key.Y > endY).ToArray())
+                CaveGroundCache.Remove(key);
+        }
+        for (var py = startY; py < endY; py++)
+        {
+            for (var px = startX; px < endX; px++)
+            {
+                if (!CaveGroundCache.TryGetValue((px, py), out var drawing))
+                {
+                    var group = new DrawingGroup();
+                    using (var context = group.Open())
+                        RenderCaveGroundPatch(context, px * cellsPerPatch, py * cellsPerPatch, cellsPerPatch, cell);
+                    group.Freeze();
+                    CaveGroundCache[(px, py)] = drawing = group;
+                }
+                dc.DrawDrawing(drawing);
+            }
+        }
+    }
+
+    private static void RenderCaveGroundPatch(DrawingContext dc, int startX, int startY, int cellsPerPatch, double cell)
+    {
+        for (var cy = startY; cy < startY + cellsPerPatch && cy < GameWorld.ProjectedHeight / cell; cy++)
+        {
+            for (var cx = startX; cx < startX + cellsPerPatch && cx < GameWorld.FieldSize / cell; cx++)
             {
                 var seed = unchecked((uint)(cx * 73856093) ^ (uint)(cy * 19349663) ^ 0x9E3779B9u);
                 double Next()

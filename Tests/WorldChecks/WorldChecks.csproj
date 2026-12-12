@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\GameWorld.cs" Link="GameWorld.cs" />
+    <Compile Include="..\..\GameWorld.Characters.cs" Link="GameWorld.Characters.cs" />
     <Compile Include="..\..\ExplorationMap.cs" Link="ExplorationMap.cs" />
     <Compile Include="..\..\CheckpointStore.cs" Link="CheckpointStore.cs" />
     <Compile Include="..\..\GameProgress.cs" Link="GameProgress.cs" />
