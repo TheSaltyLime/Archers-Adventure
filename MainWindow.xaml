@@ -8,7 +8,7 @@
         MinWidth="860"
         MinHeight="600"
         WindowStartupLocation="CenterScreen"
-        Background="#0C1218">
+        Background="#0C1218" PreviewKeyDown="Window_KeyDown">
     <Grid Margin="28">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -40,6 +40,7 @@
                     Background="#17242A"
                     CornerRadius="14">
                 <StackPanel Orientation="Horizontal">
+                    <Button Content="Equipment (I)" Click="EquipmentButton_Click" Margin="0,0,12,0" Padding="8,4" />
                     <Ellipse Width="7"
                              Height="7"
                              Margin="0,0,8,0"
@@ -195,6 +196,8 @@
                     <Button x:Name="ShopLeaveButton" Content="Leave shop" Padding="20,10"
                             Background="#81DFF7" Foreground="#10252D" FontWeight="Bold"
                             Click="ShopLeaveButton_Click" />
+                    <Button x:Name="ShopArmorButton" Content="Buy / sell armor and equipment" Margin="0,8,0,0"
+                            Padding="8,8" Click="EquipmentButton_Click" />
                 </StackPanel>
                 </ScrollViewer>
             </Border>
@@ -249,6 +252,68 @@
                 </ScrollViewer>
             </Border>
         </Grid>
+        <Grid x:Name="EquipmentOverlay" Grid.Row="1" Background="#EF0C1218" Visibility="Collapsed">
+            <Border MaxWidth="940" Padding="18" Margin="10"
+                    Background="#17242A" BorderBrush="#41626A" BorderThickness="1" CornerRadius="12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="ARMOR &amp; EQUIPMENT" Foreground="#81DFF7" FontWeight="Bold" FontSize="20" />
+                        <TextBlock x:Name="ArmorStatusText" Foreground="#F6CA4C" Margin="0,6,0,8" TextWrapping="Wrap" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <Image x:Name="ArmorPreview" Height="160" Stretch="Uniform" />
+                                <TextBlock x:Name="ArmorEquippedText" Foreground="#F3F6F7" TextWrapping="Wrap" Margin="0,6,0,10" />
+                                <TextBlock x:Name="ArmorStatsText" Foreground="#81DFF7" TextWrapping="Wrap" FontSize="12" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                <TextBlock Text="INVENTORY (includes worn pieces)" Foreground="#F3F6F7" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <ListBox x:Name="ArmorInventoryList" Height="175" SelectionChanged="ArmorSelection_Changed"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                <TextBlock x:Name="ArmorItemText" Foreground="#B4C7CA" TextWrapping="Wrap" MinHeight="90" Margin="0,8" />
+                                <Button x:Name="ArmorEquipButton" Content="Equip selected" Tag="equip" Click="ArmorAction_Click" Padding="6" />
+                                <Button x:Name="ArmorUnequipButton" Content="Unequip selected" Tag="unequip" Click="ArmorAction_Click" Margin="0,5,0,0" Padding="6" />
+                                <Button x:Name="ArmorSellButton" Content="Sell selected (shop only)" Tag="sell" Click="ArmorAction_Click" Margin="0,5,0,0" Padding="6" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="SHOP ARMOR (stock refreshes each shop level)" Foreground="#F3F6F7" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <ListBox x:Name="ArmorStockList" Height="175" SelectionChanged="ArmorSelection_Changed"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                <TextBlock x:Name="ArmorStockText" Foreground="#B4C7CA" TextWrapping="Wrap" MinHeight="90" Margin="0,8" />
+                                <Button x:Name="ArmorBuyButton" Content="Buy selected" Tag="buy" Click="ArmorAction_Click" Padding="6" />
+                                <TextBlock Text="Trade at the shopkeeper. Unequip armor before selling. All classes can wear every piece."
+                                           Foreground="#B4C7CA" TextWrapping="Wrap" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="Armor has benefits AND drawbacks. Skill power affects skill damage / Inferno radius and cooldown recovery. Equipment persists across levels, class changes and app restarts."
+                                   Foreground="#B4C7CA" TextWrapping="Wrap" Margin="0,14,0,8" />
+                        <Button x:Name="ArmorCloseButton" Content="Back (I / Esc)" Click="ArmorClose_Click" Padding="10,8" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <Grid x:Name="PauseOverlay" Grid.Row="1" Background="#D90C1218" Visibility="Collapsed">
+            <Border Width="360" Padding="32"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="#17242A" BorderBrush="#41626A" BorderThickness="1" CornerRadius="12">
+                <StackPanel>
+                    <TextBlock Text="GAME PAUSED" HorizontalAlignment="Center"
+                               Foreground="#81DFF7" FontWeight="Bold" FontSize="24" />
+                    <Button x:Name="PauseContinueButton" Content="Continue" Margin="0,20,0,0"
+                            Padding="20,10" Background="#81DFF7" Foreground="#10252D"
+                            FontWeight="Bold" Click="ContinueGame_Click" />
+                    <Button Content="Restart at level 1" Margin="0,10,0,0" Padding="20,10"
+                            Background="#2A3A41" Foreground="#E4EAEC"
+                            FontWeight="Bold" Click="RestartGame_Click" />
+                    <TextBlock Text="Restart creates a fresh level 1 with your current character and equipment."
+                               Margin="0,14,0,0" Foreground="#B4C7CA" TextWrapping="Wrap" TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Grid>
         <Grid x:Name="LoadingOverlay" Grid.Row="1" Background="#D90C1218" Visibility="Collapsed">
             <TextBlock Text="Preparing the next field..."
                        HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -280,7 +345,7 @@
                 <Border Margin="5,0,0,0" Padding="8,5" Background="#1B272E" CornerRadius="5">
                     <TextBlock Text="D" Foreground="#E4EAEC" FontWeight="Bold" />
                 </Border>
-                <TextBlock Text="WASD move  /  Click or Space: attack  /  Q: skill  /  Tab: map  /  B: trail  /  M: sound"
+                <TextBlock Text="WASD move  /  Click or Space: attack  /  Q: skill  /  I: gear  /  Tab: map  /  M: sound"
                            Margin="12,0,0,0"
                            VerticalAlignment="Center"
                            FontSize="12"

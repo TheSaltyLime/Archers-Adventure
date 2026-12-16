@@ -585,6 +585,7 @@ internal sealed partial class GameWorld
         EnemyProjectiles.AddRange(state.EnemyProjectiles.Select(CloneEnemyProjectile));
         PowerUps.AddRange(state.PowerUps.Select(ClonePowerUp));
         Treasure.AddRange(state.Treasure);
+        ArmorDrops.AddRange(state.ArmorDrops);
         Hazards.AddRange(state.Hazards);
         Landmarks.AddRange(state.Landmarks);
         Caves.AddRange(state.Caves);
@@ -619,6 +620,7 @@ internal sealed partial class GameWorld
         EnemyProjectiles = EnemyProjectiles.Select(CloneEnemyProjectile).ToArray(),
         PowerUps = PowerUps.Select(ClonePowerUp).ToArray(),
         Treasure = Treasure.ToArray(), Hazards = Hazards.ToArray(), Landmarks = Landmarks.ToArray(),
+        ArmorDrops = ArmorDrops.ToArray(),
         Caves = Caves.ToArray(), FlagCaveIndex = FlagCaveIndex, Shop = Shop, ShopCaveIndex = ShopCaveIndex,
         Castle = Castle, CastleBossDamage = CastleBossDamage, CastleCleared = CastleCleared,
         CastleGuardDamage = (int[])CastleGuardDamage.Clone(),
@@ -724,8 +726,9 @@ internal sealed partial class GameWorld
     public double PlayerBonus => Math.Pow(PlayerBonusPerLevel, Level - 1);
     private double MovementSpeedMultiplier => PlayerBonus *
         (1 + GameProgress.SoftScaled(Progress.MovementLevel, 0.05)) *
-        (MoveBoostTimer > 0 ? MoveBoostFactor : 1);
-    private double FireBonus => 1 + GameProgress.SoftScaled(Progress.FireRateLevel, 0.05);
+        (MoveBoostTimer > 0 ? MoveBoostFactor : 1) * ArmorEffects.Multiplier(Progress.ArmorBonuses.Movement);
+    private double FireBonus => (1 + GameProgress.SoftScaled(Progress.FireRateLevel, 0.05)) *
+        ArmorEffects.Multiplier(Progress.ArmorBonuses.AttackRate);
     public double DrawTime => AttackWindup * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
     private bool _drawing;
 
@@ -740,6 +743,7 @@ internal sealed partial class GameWorld
         }
 
         BowCooldown = AttackCooldown * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
+        if (Character == CharacterClass.Swordsman) BeginSwordAttack();
         ShotAge = 0;
         AimX = dirX / length;
         AimY = dirY / length;
@@ -1035,12 +1039,14 @@ internal sealed partial class GameWorld
         PlayerX = MoveAxis(PlayerX, targetX, PlayerY / DepthScale, horizontalAxis: true);
         ProcessSegment(oldX, oldY, PlayerX, oldY);
         CollectTreasure(oldX, oldY, PlayerX, PlayerY);
+        CollectArmor(oldX, oldY, PlayerX, PlayerY);
         if (!HasWon)
         {
             var verticalStartY = PlayerY;
             PlayerY = MoveAxis(PlayerY / DepthScale, targetY / DepthScale, PlayerX, horizontalAxis: false) * DepthScale;
             ProcessSegment(PlayerX, verticalStartY, PlayerX, PlayerY);
             CollectTreasure(PlayerX, verticalStartY, PlayerX, PlayerY);
+            CollectArmor(PlayerX, verticalStartY, PlayerX, PlayerY);
         }
 
         var moved = Distance(oldX, oldY, PlayerX, PlayerY);
@@ -1366,6 +1372,7 @@ internal sealed partial class GameWorld
 
         UpdateArrows(elapsedSeconds);
         UpdateSkill(elapsedSeconds);
+        CollectArmor(PlayerX, PlayerY, PlayerX, PlayerY);
         if (UpdateEnemyProjectiles(elapsedSeconds))
         {
             return;

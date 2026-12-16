@@ -1,8 +1,27 @@
 namespace ArchersAdventure;
 
+internal enum SwordAttackKind { Overhead, Diagonal, Crosswise, Backhand }
+
 internal sealed partial class GameWorld
 {
     public CharacterClass Character { get; private set; }
+    internal const double SwordAnimationDurationFactor = 3.25;
+    private int _swordComboStep = -1;
+    internal SwordAttackKind SwordAttack => _swordComboStep switch
+    {
+        1 or 4 => SwordAttackKind.Diagonal,
+        2 or 5 => SwordAttackKind.Crosswise,
+        3 => SwordAttackKind.Backhand,
+        _ => SwordAttackKind.Overhead
+    };
+    internal bool SwordReverse => _swordComboStep >= 3;
+
+    private void BeginSwordAttack()
+    {
+        _swordComboStep = ShotAge > DrawTime * SwordAnimationDurationFactor + 0.45
+            ? 0 : (_swordComboStep + 1) % 6;
+        SwordWhirlwind = false;
+    }
 
     internal void ApplyShopClassChange(GameWorld shop)
     {
@@ -48,7 +67,7 @@ internal sealed partial class GameWorld
         if (!Progress.SkillUnlocked || Progress.SkillCooldown > 0 || HasWon || IsShop)
             return false;
 
-        Progress.SkillCooldown = SkillCooldownSeconds;
+        Progress.SkillCooldown = SkillCooldownSeconds / ArmorSkillMultiplier;
         _skillAge = 0;
         SkillTravelDuration = FireballTravelTime / MovementSpeedMultiplier;
         _skillStartX = PlayerX;
@@ -77,7 +96,8 @@ internal sealed partial class GameWorld
                     ? distanceSquared <= 320 * 320
                     : distanceSquared <= 900 * 900 && ex * dx + ey * dy >= Math.Sqrt(distanceSquared) * 0.9;
                 if (inRange && FindTerrainHit(PlayerX, PlayerY, ex, ey) >= 1)
-                    DamageEnemy(enemy, (Character == CharacterClass.Swordsman ? 10L : 6L) + Progress.DamageLevel, false);
+                    DamageEnemy(enemy, (long)Math.Ceiling(((Character == CharacterClass.Swordsman ? 10L : 6L) +
+                        Progress.DamageLevel) * ArmorSkillMultiplier), false);
             }
         }
         return true;
@@ -91,7 +111,7 @@ internal sealed partial class GameWorld
         var duration = Character == CharacterClass.Wizard ? SkillTravelDuration + FireballExpandTime : 0.45;
         if (Character == CharacterClass.Wizard && _skillAge >= SkillTravelDuration)
         {
-            var radius = FireballRadius * Math.Min(1, (_skillAge - SkillTravelDuration) / FireballExpandTime);
+            var radius = InfernoRadius * Math.Min(1, (_skillAge - SkillTravelDuration) / FireballExpandTime);
             var radiusSquared = radius * radius;
             foreach (var enemy in Enemies)
             {
@@ -100,7 +120,7 @@ internal sealed partial class GameWorld
                 if (!enemy.Defeated && dx * dx + dy * dy <= radiusSquared &&
                     (!IsCastle || !enemy.CastleGuard || enemy.CastleRoom == CurrentCastleRoom))
                 {
-                    DamageEnemy(enemy, enemy.MaxHealth - enemy.DamageTaken, false);
+                    DamageEnemy(enemy, enemy.MaxHealth - enemy.DamageTaken, false, armorDamage: false);
                 }
             }
         }
@@ -160,15 +180,20 @@ internal sealed partial class GameWorld
     private bool CanDamageCastleEnemy(Enemy enemy) => !IsCastle || enemy.Kind != BatKind.Boss ||
         CurrentCastleRoom == 2 && CastleGuardsRemaining == 0;
 
-    private void DamageEnemy(Enemy target, long damage, bool frost)
+    private void DamageEnemy(Enemy target, long damage, bool frost, bool armorDamage = true)
     {
         if (target.Defeated || !CanDamageCastleEnemy(target)) return;
-        var appliedDamage = (int)Math.Min(damage, int.MaxValue - target.DamageTaken);
+        var multiplier = armorDamage ? ArmorEffects.Multiplier(Progress.ArmorBonuses.Damage) : 1;
+        var appliedDamage = (int)Math.Min(Math.Ceiling(damage * multiplier),
+            int.MaxValue - target.DamageTaken);
         target.DamageTaken += appliedDamage;
         EnemyHit?.Invoke(target.X, target.Y, appliedDamage, target.Defeated);
         if (target.Defeated)
+        {
+            DropArmor(target);
             AwardGold(IsCastle && target.Kind == BatKind.Boss
                 ? (int)Math.Min(int.MaxValue, 300L + 25L * Level) : target.GoldReward);
+        }
         else if (target.Kind == BatKind.Armored && target.ArmorHitsRemaining > 1)
             target.ArmorHitsRemaining--;
         else

@@ -1,5 +1,12 @@
 using ArchersAdventure;
 
+if (args.Contains("--armor-checks"))
+{
+    ArmorChecks.Run();
+    Console.WriteLine("Armor inventory, equipment, trading, loot, modifiers and persistence checks passed.");
+    return;
+}
+
 if (args.Contains("--character-checks"))
 {
     CharacterChecks.Run();
@@ -191,6 +198,7 @@ EnemyChecks.Run();
 NewFeaturesChecks.Run();
 await CheckSaveQueue();
 CharacterChecks.Run();
+ArmorChecks.Run();
 Console.WriteLine("World movement, camera, flag, base, win, rock, enemy, and character checks passed.");
 
 static void CheckPrincessRoute()

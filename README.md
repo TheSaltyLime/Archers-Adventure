@@ -36,9 +36,16 @@ The download includes the .NET runtime; no separate installation is needed.
 | Space | Attack the way you are facing |
 | E | Talk to the shopkeeper |
 | Q | Use purchased class skill |
+| I | Open / close equipment and inventory (pauses play) |
+| Esc | Open / close the pause menu; closes equipment first if open |
 | Tab | Toggle the large map |
 | B | Toggle breadcrumbs |
 | M | Toggle sound |
+
+The pause menu offers **Continue** (or press Esc again) and **Restart at level 1**.
+Restart generates a fresh level-1 field with your current character, gold, upgrades,
+and equipment, keeping unlocked progression. Continuing from a paused shop returns
+to the shopkeeper without resuming combat.
 
 ## Characters
 
@@ -61,9 +68,15 @@ hits. Sword attacks cannot reach through terrain, and fireballs stop at walls.
 The swordsman's carried shield is equipment artwork; blue pickups provide its
 hit-absorbing protection. Knights move slightly more slowly than archers, and
 wizards slightly more slowly again. Walking animates the legs and clothing, while
-attacking swings the sword downward from a raised wind-up, with a follow-through
-and smooth recovery, or raises the staff toward the aim direction. The swordsman's
-walking cycle includes a planted stance, lifted stepping foot, and restrained body sway.
+attacking raises the staff toward the aim direction or starts a varied sword combo.
+Holding attack mixes overhead chops, crosswise cuts, diagonal slashes, and backhands,
+including reverse-side cuts. Sword swings have wind-up, follow-through, and smooth
+recovery, with a lead-foot step, weight shift, torso turn, and a raised shield guard.
+The gripping hand and sword share the same animation transform, keeping the
+hand locked around the hilt throughout every cut.
+A short pause returns the swordsman to the opening overhead cut. These variations
+keep the same damage, reach, and attack timing. The walking cycle includes a planted
+stance, lifted stepping foot, and restrained body sway.
 Hero artwork includes shaded leather boots and equipment, stitched cloth and folds,
 faceted steel armor, and finer facial details. Inferno has an arcing, ember-trailing
 fireball and a rolling fire-and-smoke blast; Earthshatter sends dust and stone fragments
@@ -71,6 +84,38 @@ along branching ground cracks; Piercing Volley shows individual fletched arrows.
 These visual effects do not change skill damage, range, or cooldowns.
 Static scenery and the shop interior are cached; falling leaves use a fixed,
 small particle budget per visible tree rather than accumulating over time.
+
+## Armor and inventory
+
+Press **I** or use **Equipment** to open the paused equipment screen. It shows
+your character preview, worn gear, total modifiers, and each item's benefits and
+drawbacks. Select a piece and choose **Equip** or **Unequip**. All classes can use
+all armor, with one piece each for **head, chest, hands, and feet**. Each slot
+changes your character's appearance; style determines the armor color and quality
+adds trim details. Gauntlets move with the gripping hand and weapon.
+
+Enemies have a 23% chance to drop armor, and bosses always drop a piece (up to
+80 uncollected pieces per map). Walk over a drop to collect it. Your inventory
+holds **16 pieces total, including worn armor**. When full, loot stays on the
+ground and a message tells you to sell unused pieces. Surface ground loot is
+included in checkpoints; like other cave contents, uncollected interior loot
+does not carry through an app restart.
+
+Items roll common, fine, or epic quality. Power scales with the defeated creature's
+level (the current field level, with bonuses for elite enemies, golems and bosses).
+Vanguard armor trades movement for attack power; Swift armor trades attack power
+for movement; Duelist armor trades skill power/recovery for attack speed; Mystic
+armor does the reverse. Skill power affects Earthshatter/Volley damage, Inferno's
+radius, and skill cooldown recovery. Movement armor also scales projectile speed.
+Combined multipliers are bounded between 35% and 300% so penalties cannot stop
+movement or attacks entirely.
+
+At a shopkeeper, choose **Buy / sell armor and equipment** to browse four
+level-scaled pieces (one per slot). Stock refreshes at the next shop level, not
+when reopening the screen. Select unused armor to sell for a third of its buy
+value; unequip it first. Buying, selling, and equipping save before applying the
+change. Armor ownership and equipment persist across levels, class switches,
+starting at level 1, and app restarts, unlike session gold and purchased upgrades.
 
 ## Build and run
 

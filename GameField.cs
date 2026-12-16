@@ -254,6 +254,9 @@ public sealed partial class GameField : FrameworkElement
             if (powerUp.X >= left && powerUp.X <= right && powerUp.Y >= top && powerUp.Y <= bottom)
                 DrawPowerUp(drawingContext, powerUp);
         }
+        foreach (var drop in _world.ArmorDrops)
+            if (drop.X >= left && drop.X <= right && drop.Y >= top && drop.Y <= bottom)
+                DrawArmorDrop(drawingContext, drop);
 
         _drawables.Clear();
         for (var i = 0; i < _world.Walls.Count; i++)
@@ -411,6 +414,7 @@ public sealed partial class GameField : FrameworkElement
         if (!_world.IsShop && !_world.IsCastle) DrawMinimap(drawingContext, width, height);
         else if (_world.IsShop) DrawShopPrompt(drawingContext, width, height);
         DrawAlert(drawingContext, width);
+        DrawArmorNotice(drawingContext, width, height);
 
         if (_world.DirectionToFlag is { } direction)
         {
@@ -734,6 +738,7 @@ public sealed partial class GameField : FrameworkElement
         var elapsedSeconds = Math.Min((now - _lastFrameTimestamp) / (double)Stopwatch.Frequency, 0.05);
         _lastFrameTimestamp = now;
         _alertTimer = Math.Max(0, _alertTimer - elapsedSeconds);
+        _armorNoticeTime = Math.Max(0, _armorNoticeTime - elapsedSeconds);
         _shockwaveTimer = Math.Max(0, _shockwaveTimer - elapsedSeconds);
         for (var i = _damageEffects.Count - 1; i >= 0; i--)
         {
@@ -794,6 +799,11 @@ public sealed partial class GameField : FrameworkElement
 
     private void BindWorld(GameWorld world)
     {
+        world.ArmorNotice += message =>
+        {
+            _armorNotice = message;
+            _armorNoticeTime = 5;
+        };
         world.EnemySpotted += () =>
         {
             if (_alertTimer <= 0)
@@ -1196,7 +1206,7 @@ public sealed partial class GameField : FrameworkElement
             dc.DrawLine(LegPen, hip, knee);
             dc.DrawLine(LegPen, knee, foot);
             dc.DrawLine(BootPen, foot, new Point(foot.X + side * 3, foot.Y + 1.5));
-            DrawHeroBoot(dc, foot, side, false);
+            DrawHeroBoot(dc, foot, side, false, world.Progress);
         }
 
         dc.PushTransform(new TranslateTransform(0, bob));
@@ -1214,6 +1224,7 @@ public sealed partial class GameField : FrameworkElement
         dc.DrawLine(CreatureHighlightPen, new Point(-8, -17), new Point(-1, -20));
         dc.DrawLine(ShirtPen, new Point(-3, -40), new Point(0, -36));
         dc.DrawLine(ShirtPen, new Point(3, -40), new Point(0, -36));
+        DrawArmorChest(dc, world.Progress);
         dc.DrawLine(BeltPen, new Point(-9, -42), new Point(8, -25));
         dc.DrawLine(HeroSeamPen, new Point(-8, -42), new Point(9, -25));
         dc.DrawLine(BeltPen, new Point(-9, -23), new Point(9, -23));
@@ -1239,6 +1250,7 @@ public sealed partial class GameField : FrameworkElement
         dc.DrawLine(CreatureHighlightPen, new Point(-7, -56), new Point(-3, -59));
         dc.DrawLine(CreatureFinePen, new Point(-3, -54), new Point(-1, -54));
         dc.DrawLine(CreatureFinePen, new Point(1, -54), new Point(3, -54));
+        DrawArmorHelmet(dc, world.Progress);
         dc.Pop();
 
         // Bow arm (left) and draw arm (right).
@@ -1280,6 +1292,8 @@ public sealed partial class GameField : FrameworkElement
         dc.DrawLine(HeroSeamPen, new Point(bracer.X - 2, bracer.Y), new Point(bracer.X + 2, bracer.Y));
         dc.DrawEllipse(SkinBrush, null, grip, 2.8, 2.8);
         dc.DrawEllipse(SkinBrush, null, drawHand, 2.8, 2.8);
+        DrawArmorGlove(dc, world.Progress, grip);
+        DrawArmorGlove(dc, world.Progress, drawHand);
         dc.Pop();
         dc.Pop();
         dc.Pop();

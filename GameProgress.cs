@@ -6,7 +6,7 @@ internal enum UpgradeKind { Damage, Movement, FireRate, Shield, Skill }
 internal enum Difficulty { Easy, Normal, Hard }
 internal enum CharacterClass { Archer, Swordsman, Wizard }
 
-internal sealed class GameProgress
+internal sealed partial class GameProgress
 {
     internal const int MaxUpgradeLevel = int.MaxValue;
 
@@ -114,7 +114,14 @@ internal sealed class GameProgress
         }
     }
 
-    public GameProgress Copy() => (GameProgress)MemberwiseClone();
+    public GameProgress Copy()
+    {
+        var copy = (GameProgress)MemberwiseClone();
+        copy.ArmorInventory = [.. ArmorInventory];
+        copy.EquippedArmorIds = (Guid?[])EquippedArmorIds.Clone();
+        copy.ArmorStock = [.. ArmorStock];
+        return copy;
+    }
 
     public void CopyFrom(GameProgress other)
     {
@@ -130,10 +137,14 @@ internal sealed class GameProgress
         Difficulty = other.Difficulty;
         Character = other.Character;
         Round = other.Round;
+        ArmorInventory = [.. other.ArmorInventory];
+        EquippedArmorIds = (Guid?[])other.EquippedArmorIds.Clone();
+        ArmorStockLevel = other.ArmorStockLevel;
+        ArmorStock = [.. other.ArmorStock];
     }
 
     public bool IsValid() =>
-        Version == 1 && UnlockedLevel >= 1 && Gold >= 0 && Enum.IsDefined(Difficulty) && Enum.IsDefined(Character) &&
+        Version == 1 && UnlockedLevel >= 1 && Gold >= 0 && Enum.IsDefined(Difficulty) && Enum.IsDefined(Character) && IsArmorValid() &&
         (Round is null || Round.IsValid()) &&
         DamageLevel >= 0 && MovementLevel >= 0 && FireRateLevel >= 0 && ShieldLevel >= 0;
 }

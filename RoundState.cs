@@ -33,6 +33,7 @@ internal sealed class RoundState
     public EnemyProjectile[] EnemyProjectiles { get; set; } = [];
     [JsonRequired] public PowerUp[] PowerUps { get; set; } = [];
     [JsonRequired] public Treasure[] Treasure { get; set; } = [];
+    public ArmorDrop[] ArmorDrops { get; set; } = [];
     [JsonRequired] public Hazard[] Hazards { get; set; } = [];
     public Landmark[] Landmarks { get; set; } = [];
     public Cave[] Caves { get; set; } = [];
@@ -77,6 +78,9 @@ internal sealed class RoundState
                     Nonnegative(p.Travelled) && p.Travelled <= GameWorld.EnemyProjectileRange) &&
             PowerUps is not null && PowerUps.Length <= 5000 && PowerUps.All(p => p is not null && Position(p.X, p.Y) && Enum.IsDefined(p.Kind)) &&
             Treasure is not null && Treasure.Length <= 5000 && Treasure.All(t => Position(t.X, t.Y)) &&
+            ArmorDrops is not null && ArmorDrops.Length <= GameWorld.MaxArmorDrops &&
+                ArmorDrops.All(drop => drop is not null && Position(drop.X, drop.Y) && drop.Item is not null && drop.Item.IsValid()) &&
+            ArmorDrops.Select(drop => drop.Item.Id).Distinct().Count() == ArmorDrops.Length &&
             Hazards is not null && Hazards.Length <= 5000 && Hazards.All(h => Position(h.X, h.Y)) &&
             Landmarks is not null && Landmarks.Length <= 1000 &&
                 Landmarks.All(l => Position(l.X, l.Y) && Enum.IsDefined(l.Kind)) &&

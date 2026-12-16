@@ -78,7 +78,7 @@ public sealed partial class GameField
             else
             {
                 var t = Math.Min(1, (age - _world.SkillTravelDuration) / GameWorld.FireballExpandTime);
-                var radius = GameWorld.FireballRadius * t;
+                var radius = _world.InfernoRadius * t;
                 var center = new Point(endX, endY);
                 dc.PushOpacity(1 - t * t);
                 dc.DrawEllipse(InfernoGlowBrush, null, center, radius, radius);
@@ -206,9 +206,9 @@ public sealed partial class GameField
         return geometry;
     }
 
-    internal static ImageSource RenderCharacterIcon(CharacterClass character)
+    internal static ImageSource RenderCharacterIcon(CharacterClass character, GameProgress? progress = null)
     {
-        var world = new GameWorld([], [], new Random(0), progress: new GameProgress { Character = character });
+        var world = new GameWorld([], [], new Random(0), progress: progress ?? new GameProgress { Character = character });
         var group = new DrawingGroup();
         using (var dc = group.Open())
         {
@@ -229,7 +229,9 @@ public sealed partial class GameField
             -0.9 * (1 - Math.Cos(world.WalkPhase * 2));
         var strideX = world.FacingX * (wizard ? 5 : 8);
         var strideY = world.FacingY * (wizard ? 3 : 5);
-        var swordPose = SwordPose(world.ShotAge, world.DrawTime, world.AimX, world.AimY, swing);
+        SwordAnimationPose swordPose = wizard ? default : SwordPose(world, world.ShotAge, swing);
+        var leadSide = world.AimX < 0 ? -1 : 1;
+        if (!wizard) bob += swordPose.Weight * 1.2;
         dc.PushTransform(new TranslateTransform(feet.X, feet.Y));
         dc.PushTransform(new ScaleTransform(scale, scale));
         dc.DrawEllipse(PlayerShadowBrush, null, new Point(0, 1), wizard ? 19 : 20, 6);
@@ -244,17 +246,23 @@ public sealed partial class GameField
                 ? Math.Max(0, Math.Cos(world.WalkPhase + (side < 0 ? Math.PI : 0))) * 3.5 : 0;
             var hip = new Point(side * 5, -21 + bob);
             var foot = new Point(side * 6 + strideX * leg, -3 + strideY * leg - lift);
+            if (!wizard)
+            {
+                var step = swordPose.Lunge * (side == leadSide ? 1 : -0.25);
+                foot += new Vector(world.AimX * step, world.AimY * step * 0.6);
+            }
             var knee = new Point((hip.X + foot.X) / 2 + (wizard ? 0 : world.FacingX * lift * 0.6),
                 (hip.Y + foot.Y) / 2 - (wizard ? 0 : lift * 0.4));
             dc.DrawLine(LegPen, hip, knee);
             dc.DrawLine(wizard ? LegPen : KnightLegPen, knee, foot);
             dc.DrawLine(BootPen, foot, new Point(foot.X + (wizard ? side * 3 : world.FacingX * 3 + side * 0.8),
                 foot.Y + (wizard ? 1.5 : 1 + world.FacingY * 1.5)));
-            DrawHeroBoot(dc, foot, side, !wizard);
+            DrawHeroBoot(dc, foot, side, !wizard, world.Progress);
         }
-        dc.PushTransform(new TranslateTransform(wizard ? 0 : swing * 0.7, bob));
+        dc.PushTransform(new TranslateTransform(wizard ? 0 : swing * 0.7 + world.AimX * swordPose.Lunge * 0.45,
+            bob + (wizard ? 0 : world.AimY * swordPose.Lunge * 0.25)));
         if (!wizard)
-            dc.PushTransform(new RotateTransform(world.FacingX * swing * 1.2 + world.AimX * swordPose.Weight * 3, 0, -21));
+            dc.PushTransform(new RotateTransform(world.FacingX * swing * 1.2 + swordPose.Lean, 0, -21));
         dc.DrawGeometry(wizard ? WizardClothBrush : KnightTabardBrush, HeroContourPen, WizardRobe);
         for (var i = -2; i <= 2; i++)
         {
@@ -296,6 +304,7 @@ public sealed partial class GameField
                 dc.DrawEllipse(BuckleBrush, null, new Point(0, -30 + i * 4), 0.65, 0.8);
             dc.DrawRoundedRectangle(HeroLeatherBrush, LeatherEdgePen, new Rect(6, -22, 5, 7), 1, 1);
         }
+        DrawArmorChest(dc, world.Progress);
         dc.DrawLine(BeltPen, new Point(-10, -21), new Point(10, -21));
         dc.DrawRectangle(BuckleBrush, null, new Rect(-2, -23, 4, 4));
         dc.PushTransform(new ScaleTransform(0.88, 0.9, 0, -52));
@@ -330,7 +339,9 @@ public sealed partial class GameField
                 for (var i = 0; i < 3; i++)
                     dc.DrawEllipse(FaceDetailBrush, null, new Point(side * 7, -50 + i * 2.1), 0.4, 0.5);
         }
+        DrawArmorHelmet(dc, world.Progress);
         dc.Pop();
+        if (!wizard) DrawSwordTrail(dc, world, swing);
         var attacking = world.ShotAge < world.DrawTime + 0.3;
         var aim = attacking ? new Vector(world.AimX, world.AimY) : new Vector(0.35, -0.94);
         var shoulder = new Point(9, -37);
@@ -343,7 +354,11 @@ public sealed partial class GameField
         dc.DrawEllipse(wizard ? WizardClothBrush : KnightSteelBrush, LeatherEdgePen, elbow, 3.2, 3.2);
         dc.DrawLine(wizard ? HeroSeamPen : SteelGlintPen,
             Lerp(elbow, hand, 0.3), Lerp(elbow, hand, 0.7));
-        dc.DrawEllipse(CharacterSkinBrush, null, hand, 2.7, 2.7);
+        if (wizard)
+        {
+            dc.DrawEllipse(CharacterSkinBrush, null, hand, 2.7, 2.7);
+            DrawArmorGlove(dc, world.Progress, hand);
+        }
         dc.PushTransform(new TranslateTransform(hand.X, hand.Y));
         if (wizard)
         {
@@ -362,14 +377,8 @@ public sealed partial class GameField
         else
         {
             dc.PushTransform(new RotateTransform(swordPose.Angle));
-            if (world.ShotAge >= world.DrawTime * 0.35 && world.ShotAge < world.DrawTime * 1.75)
-            {
-                var trailSide = world.AimX < 0 ? 1 : -1;
-                dc.PushOpacity(swordPose.Weight * 0.6);
-                dc.DrawLine(SwordTrailPen, new Point(trailSide * 7, -13), new Point(trailSide * 7, -43));
-                dc.DrawLine(SwordTrailPen, new Point(trailSide * 12, -21), new Point(trailSide * 12, -37));
-                dc.Pop();
-            }
+            dc.PushTransform(new ScaleTransform(1, swordPose.BladeScale));
+            dc.PushTransform(new TranslateTransform(0, -SwordGripY));
             dc.DrawGeometry(world.FrostBoostTimer > 0 ? FrostPowerBrush : KnightSteelBrush, SwordEdgePen, SwordBlade);
             dc.DrawLine(SteelGlintPen, new Point(0, -10), new Point(0, -44));
             dc.DrawLine(HeroFoldPen, new Point(1, -12), new Point(1, -38));
@@ -378,12 +387,21 @@ public sealed partial class GameField
                 dc.DrawLine(HeroSeamPen, new Point(-1.5, -i * 2), new Point(1.5, -1 - i * 2));
             dc.DrawLine(CastleTrimPen, new Point(-6, -7), new Point(6, -7));
             dc.DrawEllipse(GoldBrush, null, new Point(0, 1), 2, 2);
+            dc.DrawEllipse(CharacterSkinBrush, LeatherEdgePen, new Point(0, SwordGripY), 2.7, 2.7);
+            dc.DrawLine(HeroFoldPen, new Point(-1.5, SwordGripY), new Point(1.5, SwordGripY));
+            DrawArmorGlove(dc, world.Progress, new Point(0, SwordGripY));
+            dc.Pop();
+            dc.Pop();
         }
         dc.Pop();
         dc.Pop();
-        dc.DrawLine(wizard ? WizardSleevePen : KnightArmPen, new Point(-9, -36), new Point(-13 - swing, -23));
-        if (!wizard)
+        if (wizard)
+            dc.DrawLine(WizardSleevePen, new Point(-9, -36), new Point(-13 - swing, -23));
+        else
         {
+            dc.PushTransform(new TranslateTransform(swordPose.Weight * 2, -swordPose.Weight * 3));
+            dc.PushTransform(new RotateTransform(-swordPose.Lean * 0.6, -18, -24));
+            dc.DrawLine(KnightArmPen, new Point(-9, -36), new Point(-13 - swing, -23));
             dc.DrawRoundedRectangle(KnightSteelBrush, HeroContourPen, new Rect(-26 - swing, -36, 16, 26), 4, 4);
             dc.DrawRoundedRectangle(KnightTabardBrush, SteelGlintPen, new Rect(-24 - swing, -34, 12, 22), 3, 3);
             dc.DrawLine(CastleTrimPen, new Point(-23 - swing, -26), new Point(-13 - swing, -26));
@@ -391,6 +409,8 @@ public sealed partial class GameField
             for (var i = 0; i < 3; i++)
                 dc.DrawLine(SteelGlintPen, new Point(-24 - swing, -31 + i * 6),
                     new Point(-22 - swing, -33 + i * 6));
+            dc.Pop();
+            dc.Pop();
         }
 
         if (!wizard) dc.Pop();
@@ -413,7 +433,7 @@ public sealed partial class GameField
     private static readonly Geometry ArcherTunicShade = CreatePolygon(
         new Point(2, -38), new Point(9, -42), new Point(11, -15), new Point(5, -18));
 
-    private static void DrawHeroBoot(DrawingContext dc, Point foot, int side, bool armored)
+    private static void DrawHeroBoot(DrawingContext dc, Point foot, int side, bool armored, GameProgress? progress = null)
     {
         dc.DrawRoundedRectangle(HeroBootBrush, LeatherEdgePen,
             new Rect(foot.X - 3, foot.Y - 7, 6, 8), 1.6, 1.6);
@@ -424,6 +444,7 @@ public sealed partial class GameField
             dc.DrawEllipse(KnightSteelBrush, LeatherEdgePen, new Point(foot.X, foot.Y - 7), 3.3, 3);
             dc.DrawLine(SteelGlintPen, new Point(foot.X - 2, foot.Y - 8), new Point(foot.X, foot.Y - 9));
         }
+        DrawArmorBoot(dc, progress, foot, side);
     }
 
     private static void DrawHeroFaceDetail(DrawingContext dc, double facingX)
@@ -440,38 +461,88 @@ public sealed partial class GameField
     private static readonly Pen KnightArmPen = CreateRoundPen(KnightSteelBrush, 6);
     private static readonly Pen WizardSleevePen = CreateRoundPen(WizardClothBrush, 6);
 
-    private static (Point Hand, double Angle, double Weight) SwordPose(
-        double age, double windup, double aimX, double aimY, double walkSwing)
+    private readonly record struct SwordAnimationPose(
+        Point Hand, double Angle, double Weight, double Lean, double Lunge, double BladeScale);
+    private const double SwordGripY = -4;
+
+    private static SwordAnimationPose SwordPose(GameWorld world, double age, double walkSwing)
     {
-        var rest = new Point(15 + walkSwing, -24);
-        windup = Math.Max(0.000001, windup);
-        if (age >= windup * 3) return (rest, 18, 0);
-        var liftTime = windup * 0.35;
-        var direction = aimX < 0 ? -1 : 1;
+        var rest = new SwordAnimationPose(new Point(15 + walkSwing, -24), 18, 0, 0, 0, 1);
+        var windup = Math.Max(0.000001, world.DrawTime);
+        if (age >= windup * GameWorld.SwordAnimationDurationFactor) return rest;
+        var (aimX, aimY) = (world.AimX, world.AimY);
+        var direction = (aimX < 0 ? -1 : 1) * (world.SwordReverse ? -1 : 1);
         var centerAngle = Math.Atan2(aimY, aimX) * 180 / Math.PI + 90;
-        var raisedAngle = centerAngle - direction * 70;
-        var endAngle = centerAngle + direction * 65;
-        var raised = new Point(13 + aimX * 10, -44 + aimY * 6);
-        var lowered = new Point(14 + aimX * 16, -24 + aimY * 10);
-        if (age < liftTime)
+        SwordAnimationPose raised, impact, follow;
+        switch (world.SwordAttack)
         {
-            var t = SmoothSwordPhase(age / liftTime);
-            return (Lerp(rest, raised, t), 18 + SwordAngleDelta(raisedAngle - 18) * t, t);
+            case SwordAttackKind.Crosswise:
+                raised = new(new Point(10 - direction * 16, -34 + aimY * 4),
+                    centerAngle - direction * 100, 1, -direction * 8, -1, 0.65);
+                impact = new(new Point(14 + aimX * 17, -34 + aimY * 10),
+                    centerAngle, 1, direction * 4, 5, 1);
+                follow = new(new Point(12 + direction * 22, -32 + aimY * 10),
+                    centerAngle + direction * 95, 0.85, direction * 9, 3, 0.6);
+                break;
+            case SwordAttackKind.Diagonal:
+                raised = new(new Point(12 - direction * 7, -49 + aimY * 4),
+                    centerAngle - direction * 80, 1, -direction * 6, -1, 0.9);
+                impact = new(new Point(14 + aimX * 17, -32 + aimY * 10),
+                    centerAngle, 1, direction * 4, 5, 1);
+                follow = new(new Point(14 + direction * 17, -19 + aimY * 12),
+                    centerAngle + direction * 75, 0.85, direction * 8, 3.5, 1);
+                break;
+            case SwordAttackKind.Backhand:
+                raised = new(new Point(6 + direction * 13, -28 + aimY * 5),
+                    centerAngle - direction * 85, 1, -direction * 7, -0.5, 0.7);
+                impact = new(new Point(13 + aimX * 17, -34 + aimY * 10),
+                    centerAngle, 1, direction * 5, 4, 1);
+                follow = new(new Point(14 - direction * 14, -43 + aimY * 8),
+                    centerAngle + direction * 65, 0.8, direction * 7, 2.5, 0.85);
+                break;
+            default:
+                raised = new(new Point(12 + aimX * 6, -52 + aimY * 3),
+                    -direction * 8, 1, -aimX * 4, -1, 1);
+                impact = new(new Point(14 + aimX * 16, -31 + aimY * 11),
+                    centerAngle, 1, aimX * 5, 5, 1);
+                follow = new(new Point(12 + aimX * 18, -15 + aimY * 13),
+                    centerAngle + direction * 65, 0.85, aimX * 7, 3.5, 1);
+                break;
         }
+        var liftTime = windup * 0.45;
+        if (age < liftTime)
+            return BlendSwordPose(rest, raised, SmoothSwordPhase(age / liftTime));
         if (age < windup)
         {
-            var t = Math.Clamp((age - liftTime) / (windup - liftTime), 0, 1);
-            t *= t;
-            return (Lerp(raised, lowered, t * 0.65), raisedAngle + direction * 70 * t, 1);
+            var t = (age - liftTime) / (windup - liftTime);
+            return BlendSwordPose(raised, impact, t * t);
         }
-        if (age < windup * 1.75)
+        if (age < windup * 1.85)
         {
-            var t = Math.Clamp((age - windup) / (windup * 0.75), 0, 1);
-            t = 1 - (1 - t) * (1 - t);
-            return (Lerp(raised, lowered, 0.65 + 0.35 * t), centerAngle + direction * 65 * t, 1);
+            var t = (age - windup) / (windup * 0.85);
+            return BlendSwordPose(impact, follow, 1 - (1 - t) * (1 - t));
         }
-        var recovery = SmoothSwordPhase((age - windup * 1.75) / (windup * 1.25));
-        return (Lerp(lowered, rest, recovery), endAngle + SwordAngleDelta(18 - endAngle) * recovery, 1 - recovery);
+        return BlendSwordPose(follow, rest, SmoothSwordPhase((age - windup * 1.85) / (windup * 1.4)));
+    }
+
+    private static SwordAnimationPose BlendSwordPose(SwordAnimationPose from, SwordAnimationPose to, double t) =>
+        new(Lerp(from.Hand, to.Hand, t), from.Angle + SwordAngleDelta(to.Angle - from.Angle) * t,
+            from.Weight + (to.Weight - from.Weight) * t, from.Lean + (to.Lean - from.Lean) * t,
+            from.Lunge + (to.Lunge - from.Lunge) * t, from.BladeScale + (to.BladeScale - from.BladeScale) * t);
+
+    private static void DrawSwordTrail(DrawingContext dc, GameWorld world, double walkSwing)
+    {
+        if (world.ShotAge < world.DrawTime * 0.45 || world.ShotAge >= world.DrawTime * 1.85) return;
+        for (var sample = 1; sample <= 2; sample++)
+        {
+            var pose = SwordPose(world, world.ShotAge - world.DrawTime * 0.12 * sample, walkSwing);
+            var (sin, cos) = Math.SinCos(pose.Angle * Math.PI / 180);
+            var axis = new Vector(sin, -cos) * pose.BladeScale;
+            dc.PushOpacity(0.3 / sample);
+            dc.DrawLine(world.FrostBoostTimer > 0 ? FrostArrowPen : SwordTrailPen,
+                pose.Hand + axis * (10 + SwordGripY), pose.Hand + axis * (44 + SwordGripY));
+            dc.Pop();
+        }
     }
 
     private static double SmoothSwordPhase(double value)

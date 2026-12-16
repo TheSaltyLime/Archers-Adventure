@@ -6,6 +6,7 @@ internal static class CharacterChecks
     public static void Run()
     {
         CheckSword();
+        CheckSwordCombinations();
         CheckSwordPowerUps();
         CheckWizard();
         CheckProjectileMovementScaling();
@@ -54,6 +55,54 @@ internal static class CharacterChecks
         blocked.UpdateEnemies(blocked.DrawTime + 0.001);
         if (protectedEnemy.DamageTaken != 0)
             throw new InvalidOperationException("Sword attacks must not pass through walls.");
+    }
+
+    private static void CheckSwordCombinations()
+    {
+        var target = new Enemy
+        {
+            X = GameWorld.BaseX + 120, Y = GameWorld.BaseY,
+            Speed = 0, ShotCooldown = 100, Timer = 100, HealthScale = 100
+        };
+        var sword = World(CharacterClass.Swordsman, [target]);
+        var cuts = new HashSet<SwordAttackKind>();
+        var reverseCuts = new HashSet<SwordAttackKind>();
+        for (var attack = 0; attack < 12; attack++)
+        {
+            if (!sword.Fire(1, 0)) throw new InvalidOperationException("The next combo attack should be ready.");
+            var cut = sword.SwordAttack;
+            var reverse = sword.SwordReverse;
+            cuts.Add(cut);
+            if (reverse) reverseCuts.Add(cut);
+            if (sword.Fire(1, 0) || sword.SwordAttack != cut || sword.SwordReverse != reverse)
+                throw new InvalidOperationException("Holding attack during cooldown must not skip combo steps.");
+            var cooldown = sword.BowCooldown;
+            sword.UpdateEnemies(sword.DrawTime - 0.001);
+            if (target.DamageTaken != attack * 2)
+                throw new InvalidOperationException("Every sword variation must wait for its normal hit time.");
+            sword.UpdateEnemies(cooldown - sword.ShotAge + 0.001);
+            if (target.DamageTaken != (attack + 1) * 2 || sword.Arrows.Count != 0)
+                throw new InvalidOperationException("Combo variations must preserve sword damage, reach, and cooldown.");
+        }
+        if (cuts.Count != 4 || !reverseCuts.Contains(SwordAttackKind.Diagonal) ||
+            !reverseCuts.Contains(SwordAttackKind.Crosswise))
+            throw new InvalidOperationException("Continuous attacks must mix overhead, diagonal, crosswise, and reverse-side cuts.");
+        sword.UpdateEnemies(1);
+        if (sword.Fire(0, 0) || !sword.Fire(1, 0) ||
+            sword.SwordAttack != SwordAttackKind.Overhead || sword.SwordReverse)
+            throw new InvalidOperationException("An idle pause must return to the opening guard without invalid input advancing the combo.");
+
+        var flurry = World(CharacterClass.Swordsman, []);
+        flurry.Progress.FireRateLevel = 20;
+        flurry.PowerUps.Add(new PowerUp { X = flurry.PlayerX, Y = flurry.PlayerY, Kind = PowerUpKind.ShotSpeed });
+        flurry.Move(1, 0, 0.001);
+        foreach (var expected in new[] { SwordAttackKind.Overhead, SwordAttackKind.Diagonal,
+            SwordAttackKind.Crosswise, SwordAttackKind.Backhand })
+        {
+            if (!flurry.Fire(1, 0) || flurry.SwordAttack != expected)
+                throw new InvalidOperationException("Attack-speed boosts must preserve the combo sequence.");
+            flurry.UpdateEnemies(flurry.BowCooldown + 0.00001);
+        }
     }
 
     private static void CheckSwordPowerUps()

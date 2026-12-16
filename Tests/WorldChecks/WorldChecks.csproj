@@ -11,6 +11,8 @@
     <Compile Include="..\..\ExplorationMap.cs" Link="ExplorationMap.cs" />
     <Compile Include="..\..\CheckpointStore.cs" Link="CheckpointStore.cs" />
     <Compile Include="..\..\GameProgress.cs" Link="GameProgress.cs" />
+    <Compile Include="..\..\Armor.cs" Link="Armor.cs" />
+    <Compile Include="..\..\GameWorld.Armor.cs" Link="GameWorld.Armor.cs" />
     <Compile Include="..\..\ProgressSaveQueue.cs" Link="ProgressSaveQueue.cs" />
     <Compile Include="..\..\RoundState.cs" Link="RoundState.cs" />
   </ItemGroup>

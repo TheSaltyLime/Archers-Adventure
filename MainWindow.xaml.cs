@@ -138,6 +138,41 @@ public partial class MainWindow : Window
         if (_loadingTask is null && !_closingInProgress) ShowCharacterSelection();
     }
 
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.I or Key.Escape)) return;
+        e.Handled = true;
+        if (e.IsRepeat) return;
+        if (EquipmentOverlay.Visibility == Visibility.Visible)
+            CloseEquipment();
+        else if (e.Key == Key.I)
+            ShowEquipment();
+        else if (PauseOverlay.Visibility == Visibility.Visible)
+            ContinueGame_Click(sender, e);
+        else if (_roundStarted && _loadingTask is null && _purchaseTask is null && !_closingInProgress &&
+                 IntroOverlay.Visibility != Visibility.Visible)
+        {
+            Playfield.Pause();
+            PauseOverlay.Visibility = Visibility.Visible;
+            PauseContinueButton.Focus();
+        }
+    }
+
+    private void ContinueGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTask is not null || _closingInProgress) return;
+        PauseOverlay.Visibility = Visibility.Collapsed;
+        if (ShopOverlay.Visibility == Visibility.Visible)
+            ShopLeaveButton.Focus();
+        else
+            Playfield.Resume();
+    }
+
+    private async void RestartGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_purchaseTask is null) await StartLevelAsync(1, false);
+    }
+
     private void ShowCharacterSelection()
     {
         Playfield.Pause();
@@ -210,6 +245,8 @@ public partial class MainWindow : Window
             CheckpointOverlay.Visibility = Visibility.Collapsed;
             VictoryOverlay.Visibility = Visibility.Collapsed;
             CharacterOverlay.Visibility = Visibility.Collapsed;
+            PauseOverlay.Visibility = Visibility.Collapsed;
+            ShopOverlay.Visibility = Visibility.Collapsed;
             UpdateObjective();
             _roundStarted = true;
             _ = QueueSave(_progress);
@@ -347,12 +384,14 @@ public partial class MainWindow : Window
     {
         ShopGoldText.Text = $"GOLD: {_progress.Gold}" + (_purchaseTask is null ? "" : "  (saving...)");
         ShopLeaveButton.IsEnabled = _purchaseTask is null && !_closingInProgress;
+        ShopArmorButton.IsEnabled = _purchaseTask is null && !_closingInProgress;
         UpdateButton(DamageButton, UpgradeKind.Damage, GameWorld.AttackName(_progress.Character));
         UpdateButton(MovementButton, UpgradeKind.Movement, "Movement speed (+5%)");
         UpdateButton(FireRateButton, UpgradeKind.FireRate, "Attack rate (+5%)");
         UpdateButton(ShieldButton, UpgradeKind.Shield, "Shield charges (+1)");
         UpdateButton(SkillButton, UpgradeKind.Skill, $"{GameWorld.SkillName(_progress.Character)} (Q)");
-        SkillDescriptionText.Text = $"{GameWorld.SkillDescription(_progress.Character)} 15-second cooldown.";
+        SkillDescriptionText.Text = $"{GameWorld.SkillDescription(_progress.Character)} " +
+            $"{GameWorld.SkillCooldownSeconds / ArmorEffects.Multiplier(_progress.ArmorBonuses.Skill):0.0}-second cooldown with armor.";
         ClassRefundText.Text = $"Current: {_progress.Character}. Switching removes all purchased upgrades " +
             $"and your skill, refunding 50% of their cost: {_progress.ClassChangeRefund} gold.";
         foreach (var button in new[] { ShopArcherButton, ShopSwordsmanButton, ShopWizardButton })
