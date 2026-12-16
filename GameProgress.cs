@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace ArchersAdventure;
 
-internal enum UpgradeKind { Damage, Movement, FireRate, Shield }
+internal enum UpgradeKind { Damage, Movement, FireRate, Shield, Skill }
 internal enum Difficulty { Easy, Normal, Hard }
 internal enum CharacterClass { Archer, Swordsman, Wizard }
 
@@ -17,6 +17,8 @@ internal sealed class GameProgress
     [JsonRequired] public int MovementLevel { get; set; }
     [JsonRequired] public int FireRateLevel { get; set; }
     [JsonRequired] public int ShieldLevel { get; set; }
+    public bool SkillUnlocked { get; set; }
+    [JsonIgnore] public double SkillCooldown { get; set; }
     public Difficulty Difficulty { get; set; } = Difficulty.Normal;
     public CharacterClass Character { get; set; } = CharacterClass.Archer;
     public RoundState? Round { get; set; }
@@ -27,10 +29,43 @@ internal sealed class GameProgress
         UpgradeKind.Movement => MovementLevel,
         UpgradeKind.FireRate => FireRateLevel,
         UpgradeKind.Shield => ShieldLevel,
+        UpgradeKind.Skill => SkillUnlocked ? 1 : 0,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    public int UpgradeCost(UpgradeKind kind) => 40 + 20 * UpgradeLevel(kind);
+    public long UpgradeCost(UpgradeKind kind) => kind == UpgradeKind.Skill ? 500 : 40L + 20L * UpgradeLevel(kind);
+
+    [JsonIgnore]
+    public int ClassChangeRefund
+    {
+        get
+        {
+            static decimal Spent(int ranks) => 10m * ranks * (ranks + 3m);
+            var spent = Spent(DamageLevel) + Spent(MovementLevel) + Spent(FireRateLevel) +
+                Spent(ShieldLevel) + (SkillUnlocked ? 500 : 0);
+            return (int)Math.Min(int.MaxValue, spent / 2);
+        }
+    }
+
+    public bool TryChangeClass(CharacterClass character)
+    {
+        if (!Enum.IsDefined(character) || character == Character) return false;
+        var refund = ClassChangeRefund;
+        var gold = Gold;
+        ResetUpgrades();
+        Gold = gold;
+        AddGold(refund);
+        Character = character;
+        if (Round is { } round)
+        {
+            round.Character = character;
+            round.Arrows = [];
+            round.Drawing = false;
+            round.BowCooldown = 0;
+            round.ShotAge = 100;
+        }
+        return true;
+    }
 
     // Linear for the first 20 levels, then a fifth as strong so speed and fire rate stay playable.
     internal static double SoftScaled(int level, double perLevel) =>
@@ -40,18 +75,19 @@ internal sealed class GameProgress
     {
         var level = UpgradeLevel(kind);
         var cost = UpgradeCost(kind);
-        if (level >= int.MaxValue - 1 || Gold < cost)
+        if (level == MaxUpgradeLevel || kind == UpgradeKind.Skill && SkillUnlocked || Gold < cost)
         {
             return false;
         }
 
-        Gold -= cost;
+        Gold -= (int)cost;
         switch (kind)
         {
             case UpgradeKind.Damage: DamageLevel++; break;
             case UpgradeKind.Movement: MovementLevel++; break;
             case UpgradeKind.FireRate: FireRateLevel++; break;
             case UpgradeKind.Shield: ShieldLevel++; break;
+            case UpgradeKind.Skill: SkillUnlocked = true; break;
             default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
         return true;
@@ -70,6 +106,8 @@ internal sealed class GameProgress
         MovementLevel = 0;
         FireRateLevel = 0;
         ShieldLevel = 0;
+        SkillUnlocked = false;
+        SkillCooldown = 0;
         if (Round is not null)
         {
             Round.ShieldCharges = Math.Min(Round.ShieldCharges, 1);
@@ -87,6 +125,8 @@ internal sealed class GameProgress
         MovementLevel = other.MovementLevel;
         FireRateLevel = other.FireRateLevel;
         ShieldLevel = other.ShieldLevel;
+        SkillUnlocked = other.SkillUnlocked;
+        SkillCooldown = other.SkillCooldown;
         Difficulty = other.Difficulty;
         Character = other.Character;
         Round = other.Round;

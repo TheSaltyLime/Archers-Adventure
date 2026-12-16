@@ -8,6 +8,11 @@ internal static class CharacterChecks
         CheckSword();
         CheckSwordPowerUps();
         CheckWizard();
+        CheckProjectileMovementScaling();
+        CheckSkills();
+        CheckSkillCancellation();
+        CheckHighRankDamage();
+        CheckShopClassChanges();
         CheckCharacterPersistence();
     }
 
@@ -113,6 +118,269 @@ internal static class CharacterChecks
         var restored = new GameWorld(JsonSerializer.Deserialize<RoundState>(JsonSerializer.Serialize(saved))!, nova.Progress);
         if (restored.Arrows.Count != GameWorld.BurstArrows || restored.Arrows.Any(a => !a.Spell || !a.Frost))
             throw new InvalidOperationException("In-flight class spells must retain their form and power-ups after reload.");
+    }
+
+    private static void CheckProjectileMovementScaling()
+    {
+        foreach (var character in new[] { CharacterClass.Archer, CharacterClass.Wizard })
+        foreach (var level in new[] { 1, 25, 100 })
+        foreach (var upgrades in new[] { 0, 20, 250, 10000 })
+        foreach (var haste in new[] { false, true })
+        foreach (var rapid in new[] { false, true })
+        for (var direction = 0; direction < 8; direction++)
+        {
+            var world = World(character, []);
+            world.Level = level;
+            world.Progress.MovementLevel = upgrades;
+            if (haste)
+                world.PowerUps.Add(new PowerUp { X = world.PlayerX, Y = world.PlayerY, Kind = PowerUpKind.MoveSpeed });
+            if (rapid)
+                world.PowerUps.Add(new PowerUp { X = world.PlayerX, Y = world.PlayerY, Kind = PowerUpKind.ShotSpeed });
+            world.Move(1, 0, 0.000001);
+            var angle = direction * Math.Tau / 8;
+            var x = Math.Cos(angle);
+            var y = Math.Sin(angle);
+            var projectedLength = Math.Sqrt(x * x + y * y * GameWorld.DepthScale * GameWorld.DepthScale);
+            world.Fire(x / projectedLength, y * GameWorld.DepthScale / projectedLength);
+            world.UpdateEnemies(world.DrawTime);
+            var arrow = world.Arrows.Single();
+            var startX = arrow.X;
+            var startY = arrow.Y;
+            var playerX = world.PlayerX;
+            var playerY = world.PlayerY;
+            var multiplier = Math.Pow(GameWorld.PlayerBonusPerLevel, level - 1) *
+                (1 + GameProgress.SoftScaled(upgrades, 0.05)) * (haste ? GameWorld.MoveBoostFactor : 1);
+            var step = 0.02 / multiplier;
+            world.Move(x, y, step);
+            world.UpdateEnemies(step);
+            var projectileDistance = Math.Sqrt(Math.Pow(arrow.X - startX, 2) + Math.Pow(arrow.Y - startY, 2));
+            var playerDistance = Math.Sqrt(Math.Pow(world.PlayerX - playerX, 2) + Math.Pow(world.PlayerY - playerY, 2));
+            var expected = (character == CharacterClass.Wizard ? 650 : GameWorld.ArrowSpeed) *
+                multiplier * (rapid ? GameWorld.ShotBoostArrowSpeed : 1) * step;
+            if (Math.Abs(projectileDistance - expected) > 0.00001 || projectileDistance <= playerDistance)
+                throw new InvalidOperationException("Player projectiles must scale with movement bonuses and stay ahead in every direction.");
+        }
+
+        foreach (var character in new[] { CharacterClass.Archer, CharacterClass.Wizard })
+        {
+            var world = World(character, []);
+            world.Fire(1, 0);
+            world.UpdateEnemies(world.DrawTime);
+            var arrow = world.Arrows.Single();
+            var startX = arrow.X;
+            world.UpdateEnemies(0.01);
+            var normalDistance = arrow.X - startX;
+            world.Progress.MovementLevel = 250;
+            startX = arrow.X;
+            world.UpdateEnemies(0.01);
+            if (arrow.X - startX <= normalDistance * 4)
+                throw new InvalidOperationException("Already-flying projectiles must respond to movement upgrades.");
+        }
+
+        var target = EnemyAt(400, 0);
+        var wizard = World(CharacterClass.Wizard, [target]);
+        wizard.Progress.SkillUnlocked = true;
+        wizard.Progress.MovementLevel = 250;
+        wizard.Move(1, 0, 0.000001);
+        wizard.UseSkill();
+        var expectedTravelTime = GameWorld.FireballTravelTime / (1 + GameProgress.SoftScaled(250, 0.05));
+        if (Math.Abs(wizard.SkillTravelDuration - expectedTravelTime) > 0.000001)
+            throw new InvalidOperationException("Inferno's toss must accelerate with movement upgrades.");
+        wizard.UpdateEnemies(wizard.SkillTravelDuration * 0.5);
+        if (target.Defeated) throw new InvalidOperationException("Inferno must still travel before exploding.");
+        wizard.UpdateEnemies(wizard.SkillTravelDuration * 0.5 + GameWorld.FireballExpandTime);
+        if (!target.Defeated)
+            throw new InvalidOperationException("The accelerated Inferno must still expand and defeat enemies.");
+    }
+
+    private static void CheckSkills()
+    {
+        var progress = new GameProgress { Gold = 1000, Character = CharacterClass.Wizard };
+        var wizard = new GameWorld([], [], new Random(12), progress: progress);
+        if (wizard.UseSkill() || !progress.TryPurchase(UpgradeKind.Skill) || progress.Gold != 500 ||
+            progress.TryPurchase(UpgradeKind.Skill) || progress.Gold != 500)
+            throw new InvalidOperationException("The class skill must be purchased once before use.");
+        var saved = JsonSerializer.Deserialize<GameProgress>(JsonSerializer.Serialize(progress))!;
+        if (!saved.SkillUnlocked || !saved.IsValid() || new GameProgress().SkillUnlocked)
+            throw new InvalidOperationException("Skill purchases must round-trip and legacy saves must default to locked.");
+
+        var near = EnemyAt(400, 0);
+        var far = new Enemy { X = GameWorld.BaseX + 900, Y = GameWorld.BaseY,
+            Kind = BatKind.Armored, Speed = 0, ShotCooldown = 100, Timer = 100 };
+        var outside = EnemyAt(-300, 0);
+        var blast = World(CharacterClass.Wizard, [near, far, outside]);
+        blast.Progress.SkillUnlocked = true;
+        blast.Move(1, 0, 0.001);
+        blast.Fire(-1, 0);
+        if (!blast.UseSkill() || blast.UseSkill() || blast.SkillEnd.X <= blast.PlayerX)
+            throw new InvalidOperationException("Inferno must follow the last movement, not the aim, and enforce cooldown.");
+        blast.UpdateEnemies(GameWorld.FireballTravelTime / 2);
+        if (near.Defeated || far.Defeated)
+            throw new InvalidOperationException("Inferno must travel before expanding.");
+        blast.UpdateEnemies(GameWorld.FireballTravelTime / 2 + GameWorld.FireballExpandTime);
+        if (!near.Defeated || !far.Defeated || outside.Defeated)
+            throw new InvalidOperationException("Inferno must defeat every enemy within its large radius.");
+        var gold = blast.Progress.Gold;
+        blast.UpdateEnemies(0.1);
+        if (blast.Progress.Gold != gold)
+            throw new InvalidOperationException("An Inferno must not award gold more than once per enemy.");
+        var cave = GameWorld.CreateCave(new Random(5), 5, blast.Progress, false);
+        if (cave.UseSkill())
+            throw new InvalidOperationException("Skill cooldown must carry between maps.");
+        cave.UpdateEnemies(GameWorld.SkillCooldownSeconds);
+        if (!cave.UseSkill())
+            throw new InvalidOperationException("Skills must become available again after their cooldown.");
+
+        var wall = new Wall(GameWorld.BaseX + 200, (GameWorld.BaseY - 500) / GameWorld.DepthScale,
+            GameWorld.BaseX + 220, (GameWorld.BaseY + 500) / GameWorld.DepthScale);
+        var sheltered = EnemyAt(260, 0);
+        var blocked = World(CharacterClass.Wizard, [sheltered], [wall]);
+        blocked.Progress.SkillUnlocked = true;
+        blocked.Move(1, 0, 0.001);
+        blocked.UseSkill();
+        blocked.UpdateEnemies(GameWorld.FireballTravelTime + GameWorld.FireballExpandTime);
+        if (!sheltered.Defeated || blocked.SkillEnd.X >= wall.Left)
+            throw new InvalidOperationException("Inferno must stop at walls but its blast must reach enemies in its radius.");
+
+        var front = EnemyAt(500, 0);
+        var rear = EnemyAt(-200, 0);
+        var archer = World(CharacterClass.Archer, [front, rear]);
+        archer.Progress.SkillUnlocked = true;
+        archer.Move(1, 0, 0.001);
+        if (!archer.UseSkill() || front.DamageTaken != 6 || rear.DamageTaken != 0)
+            throw new InvalidOperationException("Piercing Volley must damage enemies in its forward cone.");
+        var close = EnemyAt(-200, 0);
+        var distant = EnemyAt(400, 0);
+        var sword = World(CharacterClass.Swordsman, [close, distant]);
+        sword.Progress.SkillUnlocked = true;
+        if (!sword.UseSkill() || close.DamageTaken != 10 || distant.DamageTaken != 0)
+            throw new InvalidOperationException("Earthshatter must damage nearby enemies in every direction.");
+        var room = GameWorld.CreateShop(5, sword.Progress);
+        sword.Progress.SkillCooldown = 0;
+        if (room.UseSkill())
+            throw new InvalidOperationException("Skills must not be used in the safe shop.");
+        sword.Progress.ResetUpgrades();
+        if (sword.Progress.SkillUnlocked || sword.Progress.SkillCooldown != 0)
+            throw new InvalidOperationException("Class skills must reset alongside other session upgrades.");
+
+        var castleProgress = new GameProgress { Character = CharacterClass.Wizard, SkillUnlocked = true };
+        var castle = GameWorld.CreateCastle(5, castleProgress, 0, false);
+        castle.Enemies[0].X = castle.PlayerX;
+        castle.Enemies[0].Y = castle.PlayerY - 200;
+        if (!castle.UseSkill()) throw new InvalidOperationException("A purchased skill should be usable in a castle.");
+        castle.UpdateEnemies(GameWorld.FireballTravelTime + GameWorld.FireballExpandTime);
+        if (castle.Enemies[0].DamageTaken != 0)
+            throw new InvalidOperationException("The castle boss must remain protected until its room is unlocked.");
+    }
+
+    private static void CheckSkillCancellation()
+    {
+        var target = EnemyAt(400, 0);
+        var wizard = World(CharacterClass.Wizard, [target]);
+        wizard.Progress.SkillUnlocked = true;
+        wizard.Move(1, 0, 0.001);
+        wizard.UseSkill();
+        var shop = GameWorld.CreateShop(5, wizard.Progress);
+        shop.TakePlayerState(wizard);
+        wizard.TakePlayerState(shop);
+        wizard.UpdateEnemies(GameWorld.FireballTravelTime + GameWorld.FireballExpandTime);
+        if (target.Defeated || !double.IsPositiveInfinity(wizard.SkillAge) || wizard.Progress.SkillCooldown <= 0)
+            throw new InvalidOperationException("Returning to a map must cancel its old skill without resetting cooldown.");
+
+        var caught = World(CharacterClass.Wizard, [EnemyAt(0, 0)]);
+        caught.Progress.SkillUnlocked = true;
+        caught.UseSkill();
+        caught.UpdateEnemies(0.01);
+        if (caught.TimesCaught != 1 || !double.IsPositiveInfinity(caught.SkillAge) || caught.Progress.SkillCooldown <= 0)
+            throw new InvalidOperationException("Being tagged must cancel the active skill without resetting cooldown.");
+    }
+
+    private static void CheckHighRankDamage()
+    {
+        foreach (var character in Enum.GetValues<CharacterClass>())
+        foreach (var skill in new[] { false, true })
+        {
+            var target = EnemyAt(120, 0);
+            target.DamageTaken = 1;
+            var world = World(character, [target]);
+            world.Progress.DamageLevel = int.MaxValue;
+            world.Progress.SkillUnlocked = true;
+            world.Move(1, 0, 0.001);
+            if (skill) world.UseSkill();
+            else world.Fire(1, 0);
+            world.UpdateEnemies(skill
+                ? GameWorld.FireballTravelTime + GameWorld.FireballExpandTime
+                : world.DrawTime + 0.3);
+            world.UpdateEnemies(0.1);
+            if (!target.Defeated || target.DamageTaken < 0 || world.Progress.Gold != target.GoldReward)
+                throw new InvalidOperationException("High-rank attacks and skills must not overflow damage or repeat rewards.");
+        }
+    }
+
+    private static void CheckShopClassChanges()
+    {
+        foreach (var character in Enum.GetValues<CharacterClass>())
+        {
+            var progress = new GameProgress
+            {
+                Character = character == CharacterClass.Archer ? CharacterClass.Wizard : CharacterClass.Archer,
+                Gold = 2000, UnlockedLevel = 10
+            };
+            foreach (var kind in new[] { UpgradeKind.Damage, UpgradeKind.Damage,
+                UpgradeKind.Movement, UpgradeKind.Movement, UpgradeKind.Movement,
+                UpgradeKind.FireRate, UpgradeKind.Shield, UpgradeKind.Skill })
+                if (!progress.TryPurchase(kind)) throw new InvalidOperationException("Could not prepare purchased upgrades.");
+            var surface = new GameWorld([], [], new Random(2), progress: progress) { Level = 5 };
+            var cave = GameWorld.CreateCave(new Random(5), 5, progress, false);
+            var castle = GameWorld.CreateCastle(5, progress, 0, false);
+            var shop = GameWorld.CreateShop(5, progress);
+            surface.PowerUps.Add(new PowerUp { X = surface.PlayerX, Y = surface.PlayerY, Kind = PowerUpKind.Shield });
+            surface.Move(1, 0, 0.001);
+            surface.Arrows.Add(new Arrow { X = surface.PlayerX, Y = surface.PlayerY, Dx = 1 });
+            surface.Fire(1, 0);
+            shop.TakePlayerState(surface);
+            progress.Round = surface.CaptureRound(new bool[ExplorationMap.Size * ExplorationMap.Size]);
+            if (progress.ClassChangeRefund != 430 || !progress.TryChangeClass(character) ||
+                progress.Gold != 1570 || progress.Character != character ||
+                progress.DamageLevel != 0 || progress.MovementLevel != 0 || progress.FireRateLevel != 0 ||
+                progress.ShieldLevel != 0 || progress.SkillUnlocked || progress.SkillCooldown != 0 ||
+                progress.UnlockedLevel != 10)
+                throw new InvalidOperationException("Switching class must reset purchases and refund half of actual cumulative costs.");
+            foreach (var world in new[] { surface, cave, castle, shop })
+            {
+                world.ApplyShopClassChange(shop);
+                if (world.Character != character || world.Arrows.Count != 0 || world.BowCooldown != 0 ||
+                    world.ShieldCharges > 1)
+                    throw new InvalidOperationException("The class change must clear old weapons and purchased shield charges in every map.");
+            }
+            if (progress.TryChangeClass(character) || progress.TryChangeClass((CharacterClass)99) ||
+                progress.Gold != 1570 || progress.ClassChangeRefund != 0)
+                throw new InvalidOperationException("Repeated or invalid class changes must not grant a second refund.");
+            var saved = JsonSerializer.Deserialize<GameProgress>(JsonSerializer.Serialize(progress))!;
+            var restored = new GameWorld(saved.Round!, saved);
+            restored.UpdateEnemies(0.5);
+            if (!saved.IsValid() || restored.Character != character || restored.Arrows.Count != 0 ||
+                saved.Round!.ShieldCharges > 1 || restored.Level != 5)
+                throw new InvalidOperationException("The new class and reset combat state must survive checkpoint reload.");
+            surface.ReturnFromShop(shop);
+            if (surface.Character != character)
+                throw new InvalidOperationException("Leaving the shop must retain the new class.");
+            if (!progress.TryChangeClass(character == CharacterClass.Wizard ? CharacterClass.Archer : CharacterClass.Wizard) ||
+                progress.Gold != 1570)
+                throw new InvalidOperationException("Switching without purchases must preserve unspent gold.");
+        }
+
+        var rich = new GameProgress { Gold = int.MaxValue - 10, SkillUnlocked = true };
+        if (!rich.TryChangeClass(CharacterClass.Wizard) || rich.Gold != int.MaxValue)
+            throw new InvalidOperationException("Class refunds must saturate instead of overflowing gold.");
+        var large = new GameProgress
+        {
+            DamageLevel = int.MaxValue, MovementLevel = int.MaxValue,
+            FireRateLevel = int.MaxValue, ShieldLevel = int.MaxValue
+        };
+        if (large.ClassChangeRefund != int.MaxValue || !large.TryChangeClass(CharacterClass.Swordsman) ||
+            large.Gold != int.MaxValue)
+            throw new InvalidOperationException("Cumulative upgrade refunds must not overflow at large ranks.");
     }
 
     private static void CheckCharacterPersistence()

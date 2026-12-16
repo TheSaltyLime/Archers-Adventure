@@ -176,16 +176,62 @@ internal static class EnemyChecks
             var hutOnSurface = surface.Shop is not null;
             if (hutOnSurface == (surface.ShopCaveIndex >= 0) || surface.ShopCaveIndex >= surface.Caves.Count)
                 throw new InvalidOperationException("The shop hut is on the surface or in exactly one cave.");
+            var expected = hutOnSurface
+                ? (surface.Shop!.Value.X, surface.Shop.Value.Y)
+                : (surface.Caves[surface.ShopCaveIndex].X, surface.Caves[surface.ShopCaveIndex].Y);
+            if (surface.ShopGuideTarget(surface) != expected || surface.ShopGuideDirection(surface) is null)
+                throw new InvalidOperationException("The shop guide must point to the hut or its cave.");
             var restored = new GameWorld(surface.CaptureRound(new bool[ExplorationMap.Size * ExplorationMap.Size]),
                 surface.Progress);
-            if (restored.Shop != surface.Shop || restored.ShopCaveIndex != surface.ShopCaveIndex)
+            if (restored.Shop != surface.Shop || restored.ShopCaveIndex != surface.ShopCaveIndex ||
+                restored.ShopGuideTarget(restored) != expected)
                 throw new InvalidOperationException("The shop must survive a save round-trip.");
-            if (surface.ShopCaveIndex >= 0 &&
-                GameWorld.CreateCave(new Random(seed), 10, surface.Progress, false, true).Shop is null)
-                throw new InvalidOperationException("A cave with the shop needs a hut.");
+            var cave = GameWorld.CreateCave(new Random(seed), 10, surface.Progress, false, true);
+            if (cave.Shop is not { } caveHut || cave.ShopGuideTarget(surface) != (caveHut.X, caveHut.Y))
+                throw new InvalidOperationException("The shop guide must point to the hut inside its cave.");
+            var otherCave = GameWorld.CreateCave(new Random(seed), 10, surface.Progress, false);
+            if (otherCave.ShopGuideTarget(surface) != (GameWorld.BaseX, GameWorld.BaseY))
+                throw new InvalidOperationException("The shop guide must lead out of another cave.");
+            if (!hutOnSurface)
+            {
+                var state = surface.CaptureRound(new bool[ExplorationMap.Size * ExplorationMap.Size]);
+                state.HasFlag = true;
+                state.PlayerX = expected.X;
+                state.PlayerY = expected.Y + 300;
+                state.Rocks = [];
+                state.Walls = [];
+                state.Enemies = [];
+                var escort = new GameWorld(state, surface.Progress);
+                for (var step = 0; step < 200 && escort.PendingCave is null; step++)
+                    escort.Move(0, -1, 0.02);
+                if (escort.PendingCave != surface.ShopCaveIndex)
+                    throw new InvalidOperationException("The princess must be able to enter the shop cave.");
+                var escortCave = GameWorld.CreateCave(new Random(seed), 10, surface.Progress, false, true);
+                escortCave.TakePlayerState(escort);
+                if (!escortCave.HasFlag)
+                    throw new InvalidOperationException("The princess must accompany the player into the shop cave.");
+            }
         }
 
         var room = GameWorld.CreateShop(10, new GameProgress());
+        var shopSurface = new GameWorld(new Random(5), level: 10);
+        var noShopSurface = new GameWorld(new Random(5), level: 4);
+        var castle = GameWorld.CreateCastle(1, shopSurface.Progress, 0, true);
+        if (room.ShopGuideTarget(shopSurface) is not null ||
+            noShopSurface.ShopGuideTarget(noShopSurface) is not null ||
+            castle.ShopGuideTarget(noShopSurface) is not null ||
+            castle.ShopGuideTarget(shopSurface) != (GameWorld.BaseX, GameWorld.CastleDoorY + 40))
+            throw new InvalidOperationException("Shop guidance must appear only outside a shop on shop levels.");
+        MoveTo(castle, GameWorld.CastlePartitionDoorX(0), castle.PlayerY);
+        MoveTo(castle, castle.PlayerX, GameWorld.BaseY);
+        if (castle.ShopGuideTarget(shopSurface) !=
+            (GameWorld.CastlePartitionDoorX(0), GameWorld.CastlePartitionY(0) + 100))
+            throw new InvalidOperationException("Shop guidance must lead through the castle doorway.");
+        MoveTo(castle, GameWorld.CastlePartitionDoorX(1), castle.PlayerY);
+        MoveTo(castle, castle.PlayerX, GameWorld.BaseY - 700);
+        if (castle.ShopGuideTarget(shopSurface) !=
+            (GameWorld.CastlePartitionDoorX(1), GameWorld.CastlePartitionY(1) + 100))
+            throw new InvalidOperationException("Shop guidance must lead out of the boss room.");
         if (!room.IsShop || room.Enemies.Count != 0 || room.Hazards.Count != 0 || room.NearShopkeeper)
             throw new InvalidOperationException("The shop is a safe room.");
         for (var i = 0; i < 200 && !room.ExitRequested; i++) room.Move(0, 1, 0.1);
@@ -501,7 +547,8 @@ internal static class EnemyChecks
         world.UpdateEnemies(0.5);
         if (world.Arrows.Count != 1 || world.Arrows[0].Dx != -1)
             throw new InvalidOperationException("An arrow crossing terrain cells must bounce off the wall.");
-        Near(world.Arrows[0].X, 8190 - (450 - 290), "A bounce preserves remaining travel");
+        Near(world.Arrows[0].X, 8190 - (GameWorld.ArrowSpeed * world.PlayerBonus * 0.5 - 290),
+            "A bounce preserves remaining travel at the level-scaled projectile speed");
     }
 
     private static void CheckWalls()
@@ -1102,7 +1149,7 @@ internal static class EnemyChecks
             throw new InvalidOperationException("Unaffordable upgrades must not change progress.");
         }
         progress.Gold = 1000;
-        foreach (var kind in Enum.GetValues<UpgradeKind>())
+        foreach (var kind in Enum.GetValues<UpgradeKind>().Where(kind => kind != UpgradeKind.Skill))
         {
             var before = progress.Gold;
             if (!progress.TryPurchase(kind) || progress.UpgradeLevel(kind) != 1 || progress.Gold != before - 40 || progress.UpgradeCost(kind) != 60)
@@ -1118,6 +1165,17 @@ internal static class EnemyChecks
         {
             throw new InvalidOperationException("Upgrades should keep being purchasable past any fixed rank.");
         }
+
+        var expensive = new GameProgress { Gold = int.MaxValue, DamageLevel = (int.MaxValue - 40) / 20 };
+        if (!expensive.TryPurchase(UpgradeKind.Damage) || expensive.Gold != 7)
+            throw new InvalidOperationException("An affordable high-rank upgrade must deduct its exact positive cost.");
+        expensive.Gold = int.MaxValue;
+        var rank = expensive.DamageLevel;
+        if (expensive.TryPurchase(UpgradeKind.Damage) || expensive.Gold != int.MaxValue || expensive.DamageLevel != rank)
+            throw new InvalidOperationException("Prices beyond the gold limit must remain unaffordable, not wrap into free upgrades.");
+        expensive.DamageLevel = int.MaxValue;
+        if (expensive.TryPurchase(UpgradeKind.Damage) || expensive.Gold != int.MaxValue)
+            throw new InvalidOperationException("Maximum upgrade ranks must not overflow.");
 
         var early = new GameWorld(new Random(3), null, null, 2).Enemies.First(e => e.Kind == BatKind.Normal);
         var late = new GameWorld(new Random(3), null, null, 12).Enemies.First(e => e.Kind == BatKind.Normal);

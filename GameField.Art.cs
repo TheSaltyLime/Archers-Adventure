@@ -38,10 +38,15 @@ public sealed partial class GameField
         dc.DrawEllipse(PlayerShadowBrush, null, new Point(0, 1), 18, 6);
         dc.PushTransform(new TranslateTransform(0, -Math.Abs(sway) * 0.6));
         dc.DrawEllipse(PrincessHairBrush, PlayerOutlinePen, new Point(0, -47), 10, 17);
-        dc.DrawGeometry(PrincessDressBrush, PlayerOutlinePen, PrincessSkirt);
-        dc.DrawRoundedRectangle(PrincessDressBrush, PlayerOutlinePen, new Rect(-7, -41, 14, 15), 4, 4);
+        dc.DrawGeometry(PrincessDressBrush, HeroContourPen, PrincessSkirt);
+        dc.DrawRoundedRectangle(PrincessDressBrush, HeroContourPen, new Rect(-7, -41, 14, 15), 4, 4);
         for (var i = -1; i <= 1; i++)
+        {
+            dc.DrawLine(HeroFoldPen, new Point(i * 3 + 1, -27), new Point(i * 8 + sway + 2, -6));
             dc.DrawLine(CreatureHighlightPen, new Point(i * 3, -27), new Point(i * 8 + sway, -6));
+        }
+        dc.DrawLine(HeroSeamPen, new Point(-12, -6), new Point(0, -4));
+        dc.DrawLine(HeroSeamPen, new Point(0, -4), new Point(12, -6));
         dc.DrawLine(BeltPen, new Point(-7, -29), new Point(7, -29));
         dc.DrawEllipse(GoldBrush, null, new Point(0, -29), 1.5, 1.5);
         for (var side = -1; side <= 1; side += 2)
@@ -50,7 +55,8 @@ public sealed partial class GameField
             dc.DrawEllipse(PrincessDressBrush, null, new Point(side * 8, -38), 3, 4);
             dc.DrawLine(CreatureHighlightPen, new Point(side * 6, -52), new Point(side * 8, -36));
         }
-        dc.DrawEllipse(CharacterSkinBrush, PlayerOutlinePen, new Point(0, -51), 6, 7);
+        dc.DrawEllipse(CharacterSkinBrush, HeroContourPen, new Point(0, -51), 6, 7);
+        DrawHeroFaceDetail(dc, world.PrincessFacingX);
         dc.DrawEllipse(PrincessHairBrush, null, new Point(-3, -56), 5, 3);
         dc.DrawEllipse(FaceDetailBrush, null, new Point(-2, -51), 0.7, 0.8);
         dc.DrawEllipse(FaceDetailBrush, null, new Point(2, -51), 0.7, 0.8);
@@ -75,14 +81,24 @@ public sealed partial class GameField
             dc.DrawLine(BootPen, new Point(side * 7, -4 + side * swing), new Point(side * 10, -3 + side * swing));
             dc.DrawLine(SleevePen, new Point(side * 9, -39), new Point(side * 13, -23));
         }
-        dc.DrawGeometry(GuardSteelBrush, PlayerOutlinePen, ArcherTunic);
+        dc.DrawGeometry(GuardSteelBrush, HeroContourPen, ArcherTunic);
+        dc.DrawGeometry(SteelFacetBrush, null, KnightBreastplateFacet);
         dc.DrawLine(CreatureFinePen, new Point(-8, -31), new Point(8, -31));
         dc.DrawLine(CreatureHighlightPen, new Point(-5, -39), new Point(-5, -24));
+        for (var side = -1; side <= 1; side += 2)
+        {
+            dc.DrawEllipse(GuardSteelBrush, LeatherEdgePen, new Point(side * 10, -39), 5, 4);
+            dc.DrawLine(SteelGlintPen, new Point(side * 7, -40), new Point(side * 12, -39));
+            DrawHeroBoot(dc, new Point(side * 7, -4 + side * swing), side, true);
+        }
         dc.DrawLine(BeltPen, new Point(-10, -22), new Point(10, -22));
-        dc.DrawEllipse(GuardSteelBrush, PlayerOutlinePen, new Point(0, -51), 9, 11);
+        dc.DrawEllipse(GuardSteelBrush, HeroContourPen, new Point(0, -51), 9, 11);
         dc.DrawRectangle(EyeDarkBrush, null, new Rect(-6, -53, 12, 3));
         dc.DrawLine(CreatureHighlightPen, new Point(0, -59), new Point(0, -43));
-        dc.DrawRoundedRectangle(GuardSteelBrush, PlayerOutlinePen, new Rect(-23, -38, 14, 24), 4, 4);
+        for (var side = -1; side <= 1; side += 2)
+            for (var i = 0; i < 3; i++)
+                dc.DrawEllipse(FaceDetailBrush, null, new Point(side * 5, -47 + i * 1.6), 0.45, 0.5);
+        dc.DrawRoundedRectangle(GuardSteelBrush, HeroContourPen, new Rect(-23, -38, 14, 24), 4, 4);
         dc.DrawLine(CastleTrimPen, new Point(-20, -28), new Point(-12, -28));
         dc.DrawLine(ArrowShaftPen, new Point(17, -10), new Point(17, -68));
         dc.DrawGeometry(ArrowHeadBrush, PlayerOutlinePen, GuardSpear);
@@ -93,7 +109,7 @@ public sealed partial class GameField
 
     private static double Clock => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-    private static readonly Dictionary<Landmark, Drawing> LandmarkCache = [];
+    private static readonly Dictionary<(Landmark, TreeSeason), Drawing> LandmarkCache = [];
     private static readonly Brush StoneShadowBrush = CreateBrush(58, 61, 65);
     private static readonly Brush StoneMortarBrush = CreateBrush(76, 80, 82);
     private static readonly Brush StoneFaceBrush = CreateBrush(142, 145, 140);
@@ -129,7 +145,7 @@ public sealed partial class GameField
     private static readonly Brush ChestLightBrush = CreateBrush(164, 105, 55);
     private static readonly Pen ChestGrainPen = CreatePen(CreateBrush(76, 42, 23, 170), 0.8);
 
-    private static void RenderLandmark(DrawingContext dc, Landmark landmark)
+    private static void RenderLandmark(DrawingContext dc, Landmark landmark, TreeSeason season)
     {
         var (x, y) = (landmark.X, landmark.Y);
         var seed = unchecked((uint)((long)x * 73856093L) ^ (uint)((long)y * 19349663L) ^
@@ -149,10 +165,7 @@ public sealed partial class GameField
             case LandmarkKind.Grove:
                 for (var i = 0; i < 5; i++)
                 {
-                    var tree = new Rock(x + (i - 2) * 46 + (Next() - 0.5) * 10,
-                        y + (i % 2) * 26, 15 + Next() * 4, RockKind.Tree);
-                    if (Next() < 0.35) DrawPine(dc, tree, Next);
-                    else DrawOak(dc, tree, Next);
+                    DrawSeasonalTree(dc, GroveTree(landmark, i), season, Next);
                 }
                 break;
             default: throw new InvalidOperationException($"Unknown static landmark kind: {landmark.Kind}.");
@@ -382,7 +395,6 @@ public sealed partial class GameField
     private static readonly Brush FireGlowBrush = CreateBrush(255, 150, 50);
     private static readonly Brush ScorchBrush = CreateBrush(26, 20, 16, 200);
     private static readonly Brush EmberBedBrush = CreateBrush(230, 80, 24, 230);
-    private static readonly Brush LogBrush = CreateBrush(92, 60, 36);
     private static readonly Brush LogDarkBrush = CreateBrush(58, 38, 24);
     private static readonly Brush LogEndBrush = CreateBrush(176, 130, 84);
     private static readonly Brush CharBrush = CreateBrush(24, 18, 16);

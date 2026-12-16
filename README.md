@@ -12,6 +12,10 @@ The download includes the .NET runtime; no separate installation is needed.
 
 - **Character selection** for a fresh level-1 game, with distinct animated characters, weapons, sounds, and class-specific power-ups. Your choice carries into every later level, cave, castle, shop, and checkpoint.
 - **Endless levels** on fresh 16,000-unit maps with trees, rocks, walls that grow into mazes, landmarks and hazards
+- **Seasonal trees**: evergreen pines, spreading oaks, colorful maples, and white-barked birches.
+  Levels cycle through spring, summer, autumn, and winter; leaves flutter down from
+  broadleaf trees, with heavier leaf fall and ground litter in autumn. Winter brings
+  bare branches and snow on evergreens. Tree species and seasons stay consistent on reload.
 - **Caves** (six per map) with unique entrances, underground maps with crystals and enemies - the princess is always in one of them
 - **Enemies**: bats (normal, armored, scout, elite) plus slimes, spiders, wraiths and golems that unlock as you level up, each with its own attack
 - **Bosses** every 5th level, in the form of any unlocked monster, with special attacks
@@ -31,6 +35,7 @@ The download includes the .NET runtime; no separate installation is needed.
 | Left mouse button | Attack toward the cursor |
 | Space | Attack the way you are facing |
 | E | Talk to the shopkeeper |
+| Q | Use purchased class skill |
 | Tab | Toggle the large map |
 | B | Toggle breadcrumbs |
 | M | Toggle sound |
@@ -39,7 +44,8 @@ The download includes the .NET runtime; no separate installation is needed.
 
 Choose a character before starting a fresh game at level 1. Resuming any checkpoint,
 including level 1, keeps the saved character; Continue never opens character selection.
-To choose a different character, use **Start at level 1** from the checkpoint screen.
+To choose a different character, use **Start at level 1** from the checkpoint screen
+or **Change class** at a shop.
 Older saves without a character choice retain the archer.
 
 | Character | Weapon and attack | Orange / Purple / Frost pickups |
@@ -58,6 +64,13 @@ wizards slightly more slowly again. Walking animates the legs and clothing, whil
 attacking swings the sword downward from a raised wind-up, with a follow-through
 and smooth recovery, or raises the staff toward the aim direction. The swordsman's
 walking cycle includes a planted stance, lifted stepping foot, and restrained body sway.
+Hero artwork includes shaded leather boots and equipment, stitched cloth and folds,
+faceted steel armor, and finer facial details. Inferno has an arcing, ember-trailing
+fireball and a rolling fire-and-smoke blast; Earthshatter sends dust and stone fragments
+along branching ground cracks; Piercing Volley shows individual fletched arrows.
+These visual effects do not change skill damage, range, or cooldowns.
+Static scenery and the shop interior are cached; falling leaves use a fixed,
+small particle budget per visible tree rather than accumulating over time.
 
 ## Build and run
 
@@ -162,12 +175,31 @@ show the outward route after you find the princess; being tagged resets the trai
 Collect coins (5 gold) and treasure chests (30 gold), defeat bats, and return
 the princess home to earn gold. Completing level N awards 30 + 5 × N gold. At the end
 of each level you can no longer upgrade. Instead, every 5th level (5, 10, 15, ...) a shop
-hut appears, either on the surface or inside one of the caves. Walk through its
-door into a safe room (no enemies), press **E** next to the shopkeeper, and spend
+hut appears, either on the surface or inside one of the caves. Follow the purple
+shop arrow to its hut or cave; in another cave or castle it points toward the exit.
+Walk through the hut door into a safe room (no enemies), press **E** next to the shopkeeper, and spend
 gold on session upgrades: weapon damage +1, movement speed +5%, attack rate +5%,
 or one extra shield charge per rank. Walk out of the door to leave. Upgrades are
 unlimited; each rank costs 20 gold more than the last (starting at 40).
+The shop also sells one class skill for 500 gold. Press **Q** to use it in your
+last movement direction; each skill has a 15-second cooldown. The wizard's
+Inferno tosses a fireball that expands and defeats enemies in a large area.
+The archer's Piercing Volley damages enemies ahead at long range, while the
+swordsman's Earthshatter damages enemies all around them. Terrain stops the
+fireball and blocks the other skills; Inferno's blast reaches enemies through
+cover. The castle boss remains protected until its room is unlocked.
+The skill is a session upgrade and resets when the app closes.
+Being tagged or entering another map cancels the active skill effect, but keeps
+its cooldown.
+Shops also let you switch class without restarting the level. Switching removes
+all purchased upgrades and the class skill, refunding half their cumulative
+purchase cost (including earlier, cheaper ranks). Unspent gold and collected
+power-ups are retained; extra shield charges from purchased ranks are removed.
+The new class carries through caves, castles, later levels, and saved checkpoints.
 Speed and fire-rate upgrades stack with the existing level and power-up bonuses.
+Movement upgrades, level speed bonuses, and haste also accelerate your arrows and
+spell projectiles so you cannot outrun them. Inferno's toss speeds up with those
+bonuses too; its blast radius, expansion time, and cooldown stay unchanged.
 Gold and upgrades survive being tagged. Gold and purchased upgrades reset when
 the app closes. If you resume with a shield, it retains at
 most one charge.

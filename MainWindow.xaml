@@ -163,6 +163,7 @@
             <Border Width="400" Padding="28"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="#17242A" BorderBrush="#41626A" BorderThickness="1" CornerRadius="12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Text="THE SHOPKEEPER" HorizontalAlignment="Center"
                                Foreground="#81DFF7" FontWeight="Bold" FontSize="12" />
@@ -175,11 +176,27 @@
                     <Button x:Name="DamageButton" Tag="Damage" Click="PurchaseButton_Click" Padding="8,7" />
                     <Button x:Name="MovementButton" Tag="Movement" Click="PurchaseButton_Click" Margin="0,5,0,0" Padding="8,7" />
                     <Button x:Name="FireRateButton" Tag="FireRate" Click="PurchaseButton_Click" Margin="0,5,0,0" Padding="8,7" />
-                    <Button x:Name="ShieldButton" Tag="Shield" Click="PurchaseButton_Click" Margin="0,5,0,14" Padding="8,7" />
+                    <Button x:Name="ShieldButton" Tag="Shield" Click="PurchaseButton_Click" Margin="0,5,0,0" Padding="8,7" />
+                    <Button x:Name="SkillButton" Tag="Skill" Click="PurchaseButton_Click" Margin="0,5,0,0" Padding="8,7" />
+                    <TextBlock x:Name="SkillDescriptionText" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="#B4C7CA" FontSize="11" Margin="0,4,0,12" />
+                    <TextBlock Text="CHANGE CLASS" Foreground="#81DFF7" FontWeight="Bold"
+                               HorizontalAlignment="Center" Margin="0,0,0,4" />
+                    <TextBlock x:Name="ClassRefundText" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="#B4C7CA" FontSize="11" Margin="0,0,0,6" />
+                    <UniformGrid Columns="3" Margin="0,0,0,12">
+                        <Button x:Name="ShopArcherButton" Content="Archer" Tag="Archer"
+                                Click="ShopClassButton_Click" Padding="4,7" Margin="0,0,3,0" />
+                        <Button x:Name="ShopSwordsmanButton" Content="Swordsman" Tag="Swordsman"
+                                Click="ShopClassButton_Click" Padding="4,7" Margin="0,0,3,0" />
+                        <Button x:Name="ShopWizardButton" Content="Wizard" Tag="Wizard"
+                                Click="ShopClassButton_Click" Padding="4,7" />
+                    </UniformGrid>
                     <Button x:Name="ShopLeaveButton" Content="Leave shop" Padding="20,10"
                             Background="#81DFF7" Foreground="#10252D" FontWeight="Bold"
                             Click="ShopLeaveButton_Click" />
                 </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
 
@@ -263,7 +280,7 @@
                 <Border Margin="5,0,0,0" Padding="8,5" Background="#1B272E" CornerRadius="5">
                     <TextBlock Text="D" Foreground="#E4EAEC" FontWeight="Bold" />
                 </Border>
-                <TextBlock Text="WASD move  /  Hold click or Space: attack  /  Tab: map  /  B: trail  /  M: sound"
+                <TextBlock Text="WASD move  /  Click or Space: attack  /  Q: skill  /  Tab: map  /  B: trail  /  M: sound"
                            Margin="12,0,0,0"
                            VerticalAlignment="Center"
                            FontSize="12"

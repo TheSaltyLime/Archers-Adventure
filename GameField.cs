@@ -18,7 +18,6 @@ public sealed partial class GameField : FrameworkElement
     private static readonly Brush PlayerShadowBrush = CreateBrush(3, 14, 18, 110);
     private static readonly Brush PlayerOutlineBrush = CreateBrush(10, 25, 30);
     private static readonly Brush ShirtBrush = CreateBrush(75, 120, 71);
-    private static readonly Brush HoodBrush = CreateBrush(50, 88, 52);
     private static readonly Brush BatBodyBrush = CreateBrush(81, 48, 73);
     private static readonly Brush BatEyeBrush = CreateBrush(255, 195, 106);
     private static readonly Brush EnemyProjectileBrush = CreateBrush(255, 75, 93);
@@ -36,7 +35,6 @@ public sealed partial class GameField : FrameworkElement
     private static readonly Brush ArrowHeadBrush = CreateBrush(230, 230, 220);
     private static readonly Pen ArrowShaftPen = CreateRoundPen(CreateBrush(214, 176, 112), 3);
     private static readonly Pen StunRingPen = CreatePen(CreateBrush(255, 232, 120), 2);
-    private static readonly Brush QuiverBrush = CreateBrush(110, 74, 48);
     private static readonly Pen BowPen = CreateRoundPen(CreateBrush(139, 94, 52), 3);
     private static readonly Pen BowStringPen = CreatePen(CreateBrush(236, 226, 195), 1);
     private static readonly Brush MovePowerBrush = CreateBrush(72, 214, 112);
@@ -58,6 +56,7 @@ public sealed partial class GameField : FrameworkElement
     private static readonly Brush BuckleBrush = CreateBrush(225, 190, 104);
     private static readonly Brush PrincessMarkerBrush = CreateBrush(223, 166, 238);
     private static readonly Brush MarkerBackgroundBrush = CreateBrush(14, 30, 32, 220);
+    private static readonly Typeface HudTypeface = new("Segoe UI Semibold");
     private static readonly Brush MinimapFogBrush = CreateBrush(10, 20, 24);
     private static readonly Brush MarkerArrowBrush = CreateBrush(255, 220, 127);
     private static readonly Brush BaseMarkerArrowBrush = CreateBrush(129, 223, 247);
@@ -65,7 +64,6 @@ public sealed partial class GameField : FrameworkElement
     private static readonly Brush BaseIconBrush = CreateBrush(164, 232, 241, 220);
     private const double Zoom = 0.65;
     private static readonly Brush RockBrush = CreateBrush(117, 127, 122);
-    private static readonly Brush WallFrontBrush = CreateBrush(142, 98, 74);
     private static readonly Brush WallTopBrush = CreateBrush(186, 136, 102);
     private static readonly Pen WallOutlinePen = CreatePen(CreateBrush(70, 46, 34), 2);
     private static readonly Brush RockLightBrush = CreateBrush(157, 167, 156);
@@ -194,6 +192,8 @@ public sealed partial class GameField : FrameworkElement
         drawingContext.PushClip(new RectangleGeometry(new Rect(0, 0, width, height)));
         drawingContext.PushTransform(new ScaleTransform(Zoom, Zoom));
         drawingContext.PushTransform(new TranslateTransform(-camera.X, -camera.Y));
+        var season = SeasonForLevel(_world.Level);
+        var animationTime = Clock;
 
         var field = new Rect(0, 0, GameWorld.FieldSize, GameWorld.ProjectedHeight);
         drawingContext.DrawRectangle(ShadowBrush, null,
@@ -240,7 +240,7 @@ public sealed partial class GameField : FrameworkElement
         foreach (var landmark in _world.Landmarks)
         {
             if (landmark.X >= left && landmark.X <= right && landmark.Y >= top && landmark.Y <= bottom)
-                DrawLandmark(drawingContext, landmark);
+                DrawLandmark(drawingContext, landmark, season, animationTime);
         }
         if (_showBreadcrumbs && _world.HasFlag)
         {
@@ -288,7 +288,6 @@ public sealed partial class GameField : FrameworkElement
                 _drawables.Add(new Drawable(treasure.Y, _drawables.Count, DrawableKind.Treasure, i));
         }
 
-        var animationTime = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         for (var i = 0; i < _world.Enemies.Count; i++)
         {
             var enemy = _world.Enemies[i];
@@ -324,7 +323,11 @@ public sealed partial class GameField : FrameworkElement
                     else if (_world.IsCave) DrawCaveWall(drawingContext, _world.Walls[drawable.Index]);
                     else DrawWall(drawingContext, _world.Walls[drawable.Index]);
                     break;
-                case DrawableKind.Rock: DrawRock(drawingContext, _world.Rocks[drawable.Index]); break;
+                case DrawableKind.Rock:
+                    var rock = _world.Rocks[drawable.Index];
+                    DrawRock(drawingContext, rock, season);
+                    if (rock.Kind == RockKind.Tree) DrawFallingLeaves(drawingContext, rock, season, animationTime);
+                    break;
                 case DrawableKind.Cave: DrawCaveEntrance(drawingContext, _world.Caves[drawable.Index]); break;
                 case DrawableKind.Hut: DrawHut(drawingContext, _world.Shop!.Value); break;
                 case DrawableKind.Castle: DrawCastleGate(drawingContext, _world.Castle!.Value, _world.CastleCleared); break;
@@ -373,6 +376,8 @@ public sealed partial class GameField : FrameworkElement
             }
         }
 
+        DrawSkillEffect(drawingContext);
+
         foreach (var effect in _damageEffects)
         {
             if (effect.X < left || effect.X > right || effect.Y < top || effect.Y > bottom) continue;
@@ -420,8 +425,7 @@ public sealed partial class GameField : FrameworkElement
             DrawDirectionMarker(drawingContext, width, height, camera, bossDirection, false);
         }
 
-        if (_world.ShopTarget is { } shopTarget && _world.DirectionToShop is { } shopDirection &&
-            Math.Abs(shopTarget.X - _world.PlayerX) + Math.Abs(shopTarget.Y - _world.PlayerY) > 350)
+        if (_world.ShopGuideDirection(_surface) is { } shopDirection)
         {
             DrawDirectionMarker(drawingContext, width, height, camera, shopDirection, false, isShop: true);
         }
@@ -446,6 +450,13 @@ public sealed partial class GameField : FrameworkElement
             {
                 PlaySound(GameSound.Bow);
             }
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Q && !e.IsRepeat)
+        {
+            if (_world.UseSkill()) PlayAttackSound();
             e.Handled = true;
             return;
         }
@@ -906,7 +917,7 @@ public sealed partial class GameField : FrameworkElement
     private void DrawGoldStatus(DrawingContext dc)
     {
         var text = new FormattedText($"{_world.Character.ToString().ToUpperInvariant()}  /  GOLD  {_world.Progress.Gold}", System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 13, Brushes.White,
+            FlowDirection.LeftToRight, HudTypeface, 13, Brushes.White,
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
         dc.DrawRoundedRectangle(MarkerBackgroundBrush, null, new Rect(12, 12, text.Width + 38, 26), 6, 6);
         dc.DrawEllipse(GoldBrush, PowerUpRimPen, new Point(26, 25), 7, 7);
@@ -916,24 +927,27 @@ public sealed partial class GameField : FrameworkElement
     private void DrawBoostStatus(DrawingContext dc)
     {
         var y = 46.0;
-        foreach (var (label, value, brush, active) in new[]
-        {
-            (GameWorld.PowerUpName(_world.Character, PowerUpKind.MoveSpeed), $"{_world.MoveBoostTimer:0.0}s", MovePowerBrush, _world.MoveBoostTimer > 0),
-            (GameWorld.PowerUpName(_world.Character, PowerUpKind.ShotSpeed), $"{_world.ShotBoostTimer:0.0}s", ShotPowerBrush, _world.ShotBoostTimer > 0),
-            (GameWorld.PowerUpName(_world.Character, PowerUpKind.Burst), "ready", BurstPowerBrush, _world.BurstReady),
-            (GameWorld.PowerUpName(_world.Character, PowerUpKind.Shield), $"{_world.ShieldCharges} ready", ShieldPowerBrush, _world.ShieldReady),
-            (GameWorld.PowerUpName(_world.Character, PowerUpKind.Frost), $"{_world.FrostBoostTimer:0.0}s", FrostPowerBrush, _world.FrostBoostTimer > 0),
-            ("SOUND", "off", StunnedWingBrush, !_soundEnabled)
-        })
-        {
-            if (!active)
-            {
-                continue;
-            }
+        var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (_world.MoveBoostTimer > 0)
+            DrawStatus(GameWorld.PowerUpName(_world.Character, PowerUpKind.MoveSpeed), $"{_world.MoveBoostTimer:0.0}s", MovePowerBrush);
+        if (_world.ShotBoostTimer > 0)
+            DrawStatus(GameWorld.PowerUpName(_world.Character, PowerUpKind.ShotSpeed), $"{_world.ShotBoostTimer:0.0}s", ShotPowerBrush);
+        if (_world.BurstReady)
+            DrawStatus(GameWorld.PowerUpName(_world.Character, PowerUpKind.Burst), "ready", BurstPowerBrush);
+        if (_world.ShieldReady)
+            DrawStatus(GameWorld.PowerUpName(_world.Character, PowerUpKind.Shield), $"{_world.ShieldCharges} ready", ShieldPowerBrush);
+        if (_world.FrostBoostTimer > 0)
+            DrawStatus(GameWorld.PowerUpName(_world.Character, PowerUpKind.Frost), $"{_world.FrostBoostTimer:0.0}s", FrostPowerBrush);
+        if (_world.Progress.SkillUnlocked)
+            DrawStatus($"Q: {GameWorld.SkillName(_world.Character).ToUpperInvariant()}",
+                _world.Progress.SkillCooldown > 0 ? $"{_world.Progress.SkillCooldown:0.0}s" : "ready", SpellGlowBrush);
+        if (!_soundEnabled)
+            DrawStatus("SOUND", "off", StunnedWingBrush);
 
+        void DrawStatus(string label, string value, Brush brush)
+        {
             var text = new FormattedText($"{label}  {value}", System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 13, Brushes.White,
-                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                FlowDirection.LeftToRight, HudTypeface, 13, Brushes.White, pixelsPerDip);
             dc.DrawRoundedRectangle(MarkerBackgroundBrush, null, new Rect(12, y, text.Width + 38, 26), 6, 6);
             dc.DrawEllipse(brush, PowerUpRimPen, new Point(26, y + 13), 7, 7);
             dc.DrawText(text, new Point(40, y + 4));
@@ -998,22 +1012,26 @@ public sealed partial class GameField : FrameworkElement
         CreateBrush(150, 150, 165), CreateBrush(60, 130, 200, 200), CreateBrush(120, 110, 95),
         CreateBrush(240, 140, 40), CreateBrush(150, 90, 210), CreateBrush(40, 130, 60)
     ];
-    private static void DrawLandmark(DrawingContext dc, Landmark landmark)
+    private static void DrawLandmark(DrawingContext dc, Landmark landmark, TreeSeason season, double time)
     {
         if (landmark.Kind == LandmarkKind.Campfire)
         {
             DrawCampfire(dc, landmark.X, landmark.Y);
             return;
         }
-        if (!LandmarkCache.TryGetValue(landmark, out var drawing))
+        var key = (landmark, landmark.Kind == LandmarkKind.Grove ? season : TreeSeason.Spring);
+        if (!LandmarkCache.TryGetValue(key, out var drawing))
         {
             if (LandmarkCache.Count >= 512) LandmarkCache.Clear();
             var group = new DrawingGroup();
-            using (var context = group.Open()) RenderLandmark(context, landmark);
+            using (var context = group.Open()) RenderLandmark(context, landmark, season);
             group.Freeze();
-            LandmarkCache[landmark] = drawing = group;
+            LandmarkCache[key] = drawing = group;
         }
         dc.DrawDrawing(drawing);
+        if (landmark.Kind == LandmarkKind.Grove)
+            for (var i = 0; i < 5; i++)
+                DrawFallingLeaves(dc, GroveTree(landmark, i), season, time);
     }
 
     private void DrawMinimap(DrawingContext dc, double width, double height)
@@ -1178,32 +1196,50 @@ public sealed partial class GameField : FrameworkElement
             dc.DrawLine(LegPen, hip, knee);
             dc.DrawLine(LegPen, knee, foot);
             dc.DrawLine(BootPen, foot, new Point(foot.X + side * 3, foot.Y + 1.5));
+            DrawHeroBoot(dc, foot, side, false);
         }
 
         dc.PushTransform(new TranslateTransform(0, bob));
+        dc.DrawGeometry(ArcherHoodBrush, HeroContourPen, ArcherCloak);
         // Quiver on the back.
-        dc.DrawRoundedRectangle(QuiverBrush, PlayerOutlinePen, new Rect(4, -47, 6, 20), 2, 2);
+        dc.DrawRoundedRectangle(HeroLeatherBrush, HeroContourPen, new Rect(4, -47, 6, 20), 2, 2);
+        for (var i = 0; i < 6; i++)
+            dc.DrawLine(HeroSeamPen, new Point(8, -44 + i * 2.5), new Point(9, -43 + i * 2.5));
         dc.DrawLine(ArrowShaftPen, new Point(6, -47), new Point(6, -52));
         dc.DrawLine(ArrowShaftPen, new Point(8.5, -47), new Point(9.5, -51));
-        dc.DrawGeometry(ArcherClothBrush, PlayerOutlinePen, ArcherTunic);
+        dc.DrawGeometry(ArcherClothBrush, HeroContourPen, ArcherTunic);
+        dc.DrawGeometry(ClothShadeBrush, null, ArcherTunicShade);
         dc.DrawLine(CreatureHighlightPen, new Point(-6, -34), new Point(-8, -19));
         dc.DrawLine(CreatureFinePen, new Point(5, -31), new Point(7, -21));
         dc.DrawLine(CreatureHighlightPen, new Point(-8, -17), new Point(-1, -20));
         dc.DrawLine(ShirtPen, new Point(-3, -40), new Point(0, -36));
         dc.DrawLine(ShirtPen, new Point(3, -40), new Point(0, -36));
         dc.DrawLine(BeltPen, new Point(-9, -42), new Point(8, -25));
+        dc.DrawLine(HeroSeamPen, new Point(-8, -42), new Point(9, -25));
         dc.DrawLine(BeltPen, new Point(-9, -23), new Point(9, -23));
         dc.DrawRectangle(BuckleBrush, null, new Rect(-1.5, -24.5, 3, 3));
-        dc.DrawEllipse(ArcherHoodBrush, PlayerOutlinePen, new Point(0, -52), 9, 10);
+        dc.DrawRoundedRectangle(HeroLeatherBrush, LeatherEdgePen, new Rect(5, -24, 5, 7), 1, 1);
+        dc.DrawLine(HeroSeamPen, new Point(5.5, -21), new Point(9.5, -21));
+        for (var i = 0; i < 4; i++)
+        {
+            dc.DrawLine(HeroSeamPen, new Point(-2, -37 + i * 2), new Point(2, -35 + i * 2));
+            dc.DrawLine(HeroFoldPen, new Point(2, -37 + i * 2), new Point(-2, -35 + i * 2));
+        }
+        dc.PushTransform(new ScaleTransform(0.88, 0.9, 0, -52));
+        dc.DrawEllipse(ArcherHoodBrush, HeroContourPen, new Point(0, -52), 9, 10);
         dc.DrawEllipse(CharacterSkinBrush, null, new Point(0, -51), 5.2, 6.5);
+        DrawHeroFaceDetail(dc, world.FacingX);
         dc.DrawEllipse(FaceDetailBrush, null, new Point(-2, -52), 0.8, 0.9);
         dc.DrawEllipse(FaceDetailBrush, null, new Point(2, -52), 0.8, 0.9);
         dc.DrawLine(FaceDetailPen, new Point(0, -50.5), new Point(-0.3, -49));
         dc.DrawLine(FaceDetailPen, new Point(-1.5, -47.5), new Point(1.5, -47.5));
-        dc.DrawGeometry(ArcherHoodBrush, PlayerOutlinePen, ArcherHood);
+        dc.DrawGeometry(ArcherHoodBrush, HeroContourPen, ArcherHood);
+        dc.DrawLine(HeroSeamPen, new Point(-7, -55), new Point(-4, -58));
+        dc.DrawLine(HeroFoldPen, new Point(4, -58), new Point(7, -55));
         dc.DrawLine(CreatureHighlightPen, new Point(-7, -56), new Point(-3, -59));
         dc.DrawLine(CreatureFinePen, new Point(-3, -54), new Point(-1, -54));
         dc.DrawLine(CreatureFinePen, new Point(1, -54), new Point(3, -54));
+        dc.Pop();
 
         // Bow arm (left) and draw arm (right).
         var bowShoulder = new Point(-8, -37);
@@ -1227,6 +1263,7 @@ public sealed partial class GameField : FrameworkElement
         dc.DrawLine(SleevePen, drawShoulder, Lerp(drawShoulder, drawHand, 0.5));
         dc.DrawLine(ArmPen, Lerp(drawShoulder, drawHand, 0.5), drawHand);
         dc.DrawGeometry(null, BowPen, limb);
+        dc.DrawGeometry(null, HeroSeamPen, limb);
         dc.DrawLine(BowStringPen, tipA, age < world.DrawTime ? stringPoint : center);
         dc.DrawLine(BowStringPen, age < world.DrawTime ? stringPoint : center, tipB);
         if (age < world.DrawTime)
@@ -1238,6 +1275,9 @@ public sealed partial class GameField : FrameworkElement
 
         dc.DrawLine(SleevePen, bowShoulder, Lerp(bowShoulder, grip, 0.5));
         dc.DrawLine(ArmPen, Lerp(bowShoulder, grip, 0.5), grip);
+        var bracer = Lerp(Lerp(bowShoulder, grip, 0.5), grip, 0.45);
+        dc.DrawEllipse(HeroLeatherBrush, LeatherEdgePen, bracer, 3, 3.5);
+        dc.DrawLine(HeroSeamPen, new Point(bracer.X - 2, bracer.Y), new Point(bracer.X + 2, bracer.Y));
         dc.DrawEllipse(SkinBrush, null, grip, 2.8, 2.8);
         dc.DrawEllipse(SkinBrush, null, drawHand, 2.8, 2.8);
         dc.Pop();
@@ -1726,7 +1766,6 @@ public sealed partial class GameField : FrameworkElement
         }
     }
 
-    private static readonly Brush TreeCanopyBrush = CreateBrush(26, 88, 42);
     private static readonly Brush TreeCanopyMidBrush = CreateBrush(42, 120, 52);
     private static readonly Brush TreeCanopyLightBrush = CreateBrush(88, 162, 74);
     private static readonly Brush TreeCanopyGlowBrush = CreateBrush(140, 192, 90, 200);
@@ -1746,27 +1785,28 @@ public sealed partial class GameField : FrameworkElement
     private static readonly Pen GrassPen = CreatePen(CreateBrush(70, 140, 70, 220), 1.4);
     private static readonly Pen LeafOutlinePen = CreatePen(CreateBrush(16, 52, 30, 140), 1);
 
-    private static readonly Dictionary<Rock, Drawing> ObstacleCache = [];
+    private static readonly Dictionary<(Rock, TreeSeason), Drawing> ObstacleCache = [];
 
-    private static void DrawRock(DrawingContext dc, Rock rock)
+    private static void DrawRock(DrawingContext dc, Rock rock, TreeSeason season)
     {
-        if (!ObstacleCache.TryGetValue(rock, out var drawing))
+        var key = (rock, rock.Kind == RockKind.Tree ? season : TreeSeason.Spring);
+        if (!ObstacleCache.TryGetValue(key, out var drawing))
         {
             if (ObstacleCache.Count > 3000) ObstacleCache.Clear();
             var group = new DrawingGroup();
             using (var context = group.Open())
             {
-                RenderObstacle(context, rock);
+                RenderObstacle(context, rock, season);
             }
 
             group.Freeze();
-            ObstacleCache[rock] = drawing = group;
+            ObstacleCache[key] = drawing = group;
         }
 
         dc.DrawDrawing(drawing);
     }
 
-    private static void RenderObstacle(DrawingContext dc, Rock rock)
+    private static void RenderObstacle(DrawingContext dc, Rock rock, TreeSeason season)
     {
         var seed = unchecked((uint)(rock.X * 73856093) ^ (uint)(rock.Y * 19349663));
         double Next()
@@ -1778,8 +1818,7 @@ public sealed partial class GameField : FrameworkElement
         switch (rock.Kind)
         {
             case RockKind.Tree:
-                if (Next() < 0.35) DrawPine(dc, rock, Next);
-                else DrawOak(dc, rock, Next);
+                DrawSeasonalTree(dc, rock, season, Next);
                 break;
             case RockKind.Stump:
                 DrawStump(dc, rock, Next);
@@ -1843,30 +1882,6 @@ public sealed partial class GameField : FrameworkElement
             dc.DrawEllipse(brush, outline,
                 new Point(cx + Math.Cos(angle) * spreadX * dist, cy + Math.Sin(angle) * spreadY * dist),
                 size * (0.8 + next() * 0.4), size * (0.7 + next() * 0.4));
-        }
-    }
-
-    private static void DrawOak(DrawingContext dc, Rock rock, Func<double> next)
-    {
-        var (x, y, r) = (rock.X, rock.Y, rock.Radius);
-        dc.DrawEllipse(SoftShadowBrush, null, new Point(x + r * 0.5, y + r * 0.1), r * 2.6, r * 0.9);
-        dc.DrawEllipse(PlayerShadowBrush, null, new Point(x, y), r * 1.3, r * 0.5);
-        DrawGrass(dc, x, y, r * 1.2, 7, next);
-        DrawTrunk(dc, x, y, r * 0.32, r * 0.22, r * 3.4, next);
-        dc.DrawLine(BarkPen, new Point(x, y - r * 2.6), new Point(x - r * 0.9, y - r * 3.4));
-        dc.DrawLine(BarkPen, new Point(x, y - r * 2.9), new Point(x + r * 0.9, y - r * 3.7));
-
-        var cy = y - r * 4.2;
-        DrawClumps(dc, TreeCanopyBrush, x, cy + r * 0.3, r * 1.7, r * 1.4, r * 1.1, 9, next, LeafOutlinePen);
-        DrawClumps(dc, TreeCanopyMidBrush, x - r * 0.15, cy, r * 1.4, r * 1.2, r * 0.95, 8, next);
-        DrawClumps(dc, TreeCanopyLightBrush, x - r * 0.4, cy - r * 0.4, r * 1.0, r * 0.9, r * 0.6, 6, next);
-        DrawClumps(dc, TreeCanopyGlowBrush, x - r * 0.55, cy - r * 0.7, r * 0.7, r * 0.6, r * 0.25, 5, next);
-        for (var i = 0; i < 12; i++)
-        {
-            var angle = next() * Math.PI * 2;
-            var dist = next() * r * 1.8;
-            dc.DrawEllipse(i % 3 == 0 ? TreeCanopyLightBrush : TreeCanopyBrush, null,
-                new Point(x + Math.Cos(angle) * dist, cy + Math.Sin(angle) * dist * 0.85), r * 0.12, r * 0.09);
         }
     }
 
@@ -1980,8 +1995,8 @@ public sealed partial class GameField : FrameworkElement
         bool pointsToBase,
         bool isShop = false)
     {
-        var radius = isShop ? 120 : 90;
-        var scale = isShop ? 0.65 : 1;
+        var radius = isShop ? 135 : 90;
+        var scale = isShop ? 0.9 : 1;
         const double margin = 16;
         var x = Math.Clamp((_world.PlayerX - camera.X) * Zoom + direction.X * radius, margin, Math.Max(margin, width - margin));
         var y = Math.Clamp((_world.PlayerY - camera.Y - 55) * Zoom + direction.Y * radius, margin, Math.Max(margin, height - margin));

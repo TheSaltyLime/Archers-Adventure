@@ -2,8 +2,110 @@ namespace ArchersAdventure;
 
 internal sealed partial class GameWorld
 {
-    public CharacterClass Character { get; }
+    public CharacterClass Character { get; private set; }
+
+    internal void ApplyShopClassChange(GameWorld shop)
+    {
+        if (!shop.IsShop || !ReferenceEquals(Progress, shop.Progress))
+            throw new InvalidOperationException("Class changes require the player's shop session.");
+        Character = Progress.Character;
+        Arrows.Clear();
+        _drawing = false;
+        ShotAge = 100;
+        BowCooldown = 0;
+        SwordWhirlwind = false;
+        _skillAge = double.PositiveInfinity;
+        ShieldCharges = Math.Min(ShieldCharges, 1);
+    }
     public bool SwordWhirlwind { get; private set; }
+    internal const double SkillCooldownSeconds = 15;
+    internal const double FireballTravelTime = 0.45;
+    internal const double FireballExpandTime = 0.75;
+    internal const double FireballRadius = 600;
+    private double _skillAge = double.PositiveInfinity;
+    private double _skillStartX, _skillStartY, _skillEndX, _skillEndY;
+    internal double SkillTravelDuration { get; private set; } = FireballTravelTime;
+    internal double SkillAge => _skillAge;
+    internal (double X, double Y) SkillStart => (_skillStartX, _skillStartY);
+    internal (double X, double Y) SkillEnd => (_skillEndX, _skillEndY);
+
+    internal static string SkillName(CharacterClass character) => character switch
+    {
+        CharacterClass.Swordsman => "Earthshatter",
+        CharacterClass.Wizard => "Inferno",
+        _ => "Piercing Volley"
+    };
+
+    internal static string SkillDescription(CharacterClass character) => character switch
+    {
+        CharacterClass.Swordsman => "Strike all nearby enemies for heavy damage.",
+        CharacterClass.Wizard => "Toss an expanding fireball that defeats enemies in a large area.",
+        _ => "Fire a wide, long-range volley that damages enemies ahead."
+    };
+
+    internal bool UseSkill()
+    {
+        if (!Progress.SkillUnlocked || Progress.SkillCooldown > 0 || HasWon || IsShop)
+            return false;
+
+        Progress.SkillCooldown = SkillCooldownSeconds;
+        _skillAge = 0;
+        SkillTravelDuration = FireballTravelTime / MovementSpeedMultiplier;
+        _skillStartX = PlayerX;
+        _skillStartY = PlayerY;
+        var dx = FacingX;
+        var dy = FacingY * DepthScale;
+        var length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 0.0001) { dx = 0; dy = 1; length = 1; }
+        dx /= length;
+        dy /= length;
+        var travel = Character == CharacterClass.Wizard ? 400 : Character == CharacterClass.Archer ? 900 : 0;
+        var hit = travel > 0 ? FindTerrainHit(PlayerX, PlayerY, dx * travel, dy * travel) : 1;
+        var fraction = Math.Clamp(hit - 0.001, 0, 1);
+        _skillEndX = Math.Clamp(PlayerX + dx * travel * fraction, 0, FieldSize);
+        _skillEndY = Math.Clamp(PlayerY + dy * travel * fraction, 0, ProjectedHeight);
+
+        if (Character != CharacterClass.Wizard)
+        {
+            foreach (var enemy in Enemies)
+            {
+                if (enemy.Defeated) continue;
+                var ex = enemy.X - PlayerX;
+                var ey = enemy.Y - PlayerY;
+                var distanceSquared = ex * ex + ey * ey;
+                var inRange = Character == CharacterClass.Swordsman
+                    ? distanceSquared <= 320 * 320
+                    : distanceSquared <= 900 * 900 && ex * dx + ey * dy >= Math.Sqrt(distanceSquared) * 0.9;
+                if (inRange && FindTerrainHit(PlayerX, PlayerY, ex, ey) >= 1)
+                    DamageEnemy(enemy, (Character == CharacterClass.Swordsman ? 10L : 6L) + Progress.DamageLevel, false);
+            }
+        }
+        return true;
+    }
+
+    private void UpdateSkill(double elapsedSeconds)
+    {
+        Progress.SkillCooldown = Math.Max(0, Progress.SkillCooldown - elapsedSeconds);
+        if (double.IsPositiveInfinity(_skillAge)) return;
+        _skillAge += elapsedSeconds;
+        var duration = Character == CharacterClass.Wizard ? SkillTravelDuration + FireballExpandTime : 0.45;
+        if (Character == CharacterClass.Wizard && _skillAge >= SkillTravelDuration)
+        {
+            var radius = FireballRadius * Math.Min(1, (_skillAge - SkillTravelDuration) / FireballExpandTime);
+            var radiusSquared = radius * radius;
+            foreach (var enemy in Enemies)
+            {
+                var dx = enemy.X - _skillEndX;
+                var dy = enemy.Y - _skillEndY;
+                if (!enemy.Defeated && dx * dx + dy * dy <= radiusSquared &&
+                    (!IsCastle || !enemy.CastleGuard || enemy.CastleRoom == CurrentCastleRoom))
+                {
+                    DamageEnemy(enemy, enemy.MaxHealth - enemy.DamageTaken, false);
+                }
+            }
+        }
+        if (_skillAge >= duration) _skillAge = double.PositiveInfinity;
+    }
     private double AttackWindup => Character switch
     {
         CharacterClass.Swordsman => 0.16,
@@ -58,11 +160,12 @@ internal sealed partial class GameWorld
     private bool CanDamageCastleEnemy(Enemy enemy) => !IsCastle || enemy.Kind != BatKind.Boss ||
         CurrentCastleRoom == 2 && CastleGuardsRemaining == 0;
 
-    private void DamageEnemy(Enemy target, int damage, bool frost)
+    private void DamageEnemy(Enemy target, long damage, bool frost)
     {
         if (target.Defeated || !CanDamageCastleEnemy(target)) return;
-        target.DamageTaken += damage;
-        EnemyHit?.Invoke(target.X, target.Y, damage, target.Defeated);
+        var appliedDamage = (int)Math.Min(damage, int.MaxValue - target.DamageTaken);
+        target.DamageTaken += appliedDamage;
+        EnemyHit?.Invoke(target.X, target.Y, appliedDamage, target.Defeated);
         if (target.Defeated)
             AwardGold(IsCastle && target.Kind == BatKind.Boss
                 ? (int)Math.Min(int.MaxValue, 300L + 25L * Level) : target.GoldReward);
@@ -87,7 +190,7 @@ internal sealed partial class GameWorld
                 (dx * AimX + dy * AimY) / distance < 0.45)
                 continue;
             if (FindTerrainHit(PlayerX, PlayerY, dx, dy) < 1) continue;
-            DamageEnemy(enemy, (whirlwind ? 3 : 2) + Progress.DamageLevel, FrostBoostTimer > 0);
+            DamageEnemy(enemy, (whirlwind ? 3L : 2L) + Progress.DamageLevel, FrostBoostTimer > 0);
         }
     }
 
@@ -99,7 +202,7 @@ internal sealed partial class GameWorld
             var dx = enemy.X - target.X;
             var dy = enemy.Y - target.Y;
             if (dx * dx + dy * dy <= 100 * 100 && FindTerrainHit(target.X, target.Y, dx, dy) >= 1)
-                DamageEnemy(enemy, 1 + Progress.DamageLevel, frost);
+                DamageEnemy(enemy, 1L + Progress.DamageLevel, frost);
         }
     }
 }

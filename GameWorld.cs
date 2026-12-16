@@ -722,6 +722,9 @@ internal sealed partial class GameWorld
     public event Action<double, double, int, bool>? EnemyHit;
     public int Level { get; internal set; }
     public double PlayerBonus => Math.Pow(PlayerBonusPerLevel, Level - 1);
+    private double MovementSpeedMultiplier => PlayerBonus *
+        (1 + GameProgress.SoftScaled(Progress.MovementLevel, 0.05)) *
+        (MoveBoostTimer > 0 ? MoveBoostFactor : 1);
     private double FireBonus => 1 + GameProgress.SoftScaled(Progress.FireRateLevel, 0.05);
     public double DrawTime => AttackWindup * (ShotBoostTimer > 0 ? ShotBoostCooldown : 1) / (PlayerBonus * FireBonus);
     private bool _drawing;
@@ -791,10 +794,11 @@ internal sealed partial class GameWorld
             }
         }
 
+        var projectileSpeedMultiplier = MovementSpeedMultiplier * (ShotBoostTimer > 0 ? ShotBoostArrowSpeed : 1);
         for (var i = Arrows.Count - 1; i >= 0; i--)
         {
             var arrow = Arrows[i];
-            var arrowSpeed = (arrow.Spell ? 650 : ArrowSpeed) * (ShotBoostTimer > 0 ? ShotBoostArrowSpeed : 1);
+            var arrowSpeed = (arrow.Spell ? 650 : ArrowSpeed) * projectileSpeedMultiplier;
             var remaining = arrowSpeed * (i >= existingArrowCount ? releasedElapsed : elapsedSeconds);
             var bounces = !arrow.Spell && Level >= ArrowBounceLevel;
             var hit = false;
@@ -872,7 +876,7 @@ internal sealed partial class GameWorld
 
                 if (target is not null && enemyTime < wallTime)
                 {
-                    DamageEnemy(target, (arrow.Spell ? 2 : 1) + Progress.DamageLevel, arrow.Frost);
+                    DamageEnemy(target, (arrow.Spell ? 2L : 1L) + Progress.DamageLevel, arrow.Frost);
                     if (arrow.Spell) SplashSpell(target, arrow.Frost);
                     hit = true;
                     break;
@@ -982,7 +986,27 @@ internal sealed partial class GameWorld
         Shop is { } hut ? (hut.X, hut.Y) :
         !IsCave && ShopCaveIndex >= 0 && ShopCaveIndex < Caves.Count ? (Caves[ShopCaveIndex].X, Caves[ShopCaveIndex].Y) : null;
 
-    public (double X, double Y)? DirectionToShop => ShopTarget is { } t ? DirectionTo(t.X, t.Y) : null;
+    internal (double X, double Y)? ShopGuideTarget(GameWorld surface)
+    {
+        if (IsShop || surface.ShopTarget is null) return null;
+        if (IsCastle)
+        {
+            var room = CurrentCastleRoom;
+            return room == 0
+                ? (BaseX, CastleDoorY + 40)
+                : (CastlePartitionDoorX(room - 1), CastlePartitionY(room - 1) + 100);
+        }
+        if (IsCave && Shop is null) return (BaseX, BaseY);
+        return ShopTarget;
+    }
+
+    internal (double X, double Y)? ShopGuideDirection(GameWorld surface)
+    {
+        if (ShopGuideTarget(surface) is not { } target ||
+            Math.Abs(target.X - PlayerX) + Math.Abs(target.Y - PlayerY) < 1)
+            return null;
+        return DirectionTo(target.X, target.Y);
+    }
 
     public (double X, double Y)? DirectionToBoss =>
         !IsCastle && HasFlag && LivingBoss is { } boss ? DirectionTo(boss.X, boss.Y) : null;
@@ -1001,8 +1025,8 @@ internal sealed partial class GameWorld
         var hadFlag = HasFlag;
         FacingX = horizontal / length;
         FacingY = vertical / length;
-        var distance = Speed * CharacterMoveFactor * PlayerBonus * (1 + GameProgress.SoftScaled(Progress.MovementLevel, 0.05)) *
-            (MoveBoostTimer > 0 ? MoveBoostFactor : 1) * (InHazard ? 0.6 : 1) * (PlayerSlowTimer > 0 ? 0.5 : 1) *
+        var distance = Speed * CharacterMoveFactor * MovementSpeedMultiplier *
+            (InHazard ? 0.6 : 1) * (PlayerSlowTimer > 0 ? 0.5 : 1) *
             elapsedSeconds / length;
         var targetX = Math.Clamp(PlayerX + horizontal * distance, PlayerMargin, FieldSize - PlayerMargin);
         var targetY = Math.Clamp(PlayerY + vertical * distance * DepthScale, PlayerMargin, ProjectedHeight - PlayerMargin);
@@ -1075,7 +1099,7 @@ internal sealed partial class GameWorld
             else if (_castleArmed && distance < CastleEntryRadius) PendingCastle = true;
         }
 
-        if (Caves.Count == 0 || HasFlag)
+        if (Caves.Count == 0 || (HasFlag && ShopCaveIndex < 0))
         {
             return;
         }
@@ -1084,6 +1108,7 @@ internal sealed partial class GameWorld
         var nearestDistance = double.MaxValue;
         for (var i = 0; i < Caves.Count; i++)
         {
+            if (HasFlag && i != ShopCaveIndex) continue;
             var distance = Distance(Caves[i].X, Caves[i].Y, PlayerX, PlayerY);
             if (distance < nearestDistance)
             {
@@ -1195,6 +1220,7 @@ internal sealed partial class GameWorld
         _drawing = false;
         ShotAge = 100;
         Arrows.Clear();
+        _skillAge = double.PositiveInfinity;
         ResetPrincessTrail();
     }
 
@@ -1339,6 +1365,7 @@ internal sealed partial class GameWorld
         }
 
         UpdateArrows(elapsedSeconds);
+        UpdateSkill(elapsedSeconds);
         if (UpdateEnemyProjectiles(elapsedSeconds))
         {
             return;
@@ -1776,6 +1803,7 @@ internal sealed partial class GameWorld
         }
 
         TimesCaught++;
+        _skillAge = double.PositiveInfinity;
         MoveBoostTimer = 0;
         ShotBoostTimer = 0;
         FrostBoostTimer = 0;

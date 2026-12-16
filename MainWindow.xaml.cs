@@ -316,6 +316,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ShopClassButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag } || !Enum.TryParse<CharacterClass>(tag, out var character) ||
+            !Playfield.InShop || ShopOverlay.Visibility != Visibility.Visible ||
+            _checkpoints is null || _purchaseTask is not null || _closingInProgress)
+            return;
+
+        _purchaseTask = ChangeClassAsync(character);
+        UpdateShop();
+        await _purchaseTask;
+        _purchaseTask = null;
+        UpdateShop();
+    }
+
+    private async Task ChangeClassAsync(CharacterClass character)
+    {
+        var proposed = _progress.Copy();
+        proposed.Round = Playfield.CaptureRound();
+        if (!proposed.TryChangeClass(character)) return;
+        _lastSave = SaveProgressAsync(proposed);
+        if (await _lastSave)
+        {
+            _progress.CopyFrom(proposed);
+            Playfield.ApplyShopClassChange();
+        }
+    }
+
     private void UpdateShop()
     {
         ShopGoldText.Text = $"GOLD: {_progress.Gold}" + (_purchaseTask is null ? "" : "  (saving...)");
@@ -324,15 +351,24 @@ public partial class MainWindow : Window
         UpdateButton(MovementButton, UpgradeKind.Movement, "Movement speed (+5%)");
         UpdateButton(FireRateButton, UpgradeKind.FireRate, "Attack rate (+5%)");
         UpdateButton(ShieldButton, UpgradeKind.Shield, "Shield charges (+1)");
+        UpdateButton(SkillButton, UpgradeKind.Skill, $"{GameWorld.SkillName(_progress.Character)} (Q)");
+        SkillDescriptionText.Text = $"{GameWorld.SkillDescription(_progress.Character)} 15-second cooldown.";
+        ClassRefundText.Text = $"Current: {_progress.Character}. Switching removes all purchased upgrades " +
+            $"and your skill, refunding 50% of their cost: {_progress.ClassChangeRefund} gold.";
+        foreach (var button in new[] { ShopArcherButton, ShopSwordsmanButton, ShopWizardButton })
+            button.IsEnabled = _checkpoints is not null && _purchaseTask is null && !_closingInProgress &&
+                button.Tag is string tag && tag != _progress.Character.ToString();
     }
 
     private void UpdateButton(Button button, UpgradeKind kind, string label)
     {
         var level = _progress.UpgradeLevel(kind);
         var cost = _progress.UpgradeCost(kind);
-        button.Content = $"{label}  Lv {level}  -  {cost} gold";
+        button.Content = kind == UpgradeKind.Skill && _progress.SkillUnlocked
+            ? $"{label}  -  unlocked"
+            : kind == UpgradeKind.Skill ? $"{label}  -  {cost} gold" : $"{label}  Lv {level}  -  {cost} gold";
         button.IsEnabled = _checkpoints is not null && _purchaseTask is null && !_closingInProgress &&
-            _progress.Gold >= cost;
+            _progress.Gold >= cost && (kind != UpgradeKind.Skill || !_progress.SkillUnlocked);
     }
 
     private void ShopLeaveButton_Click(object sender, RoutedEventArgs e)

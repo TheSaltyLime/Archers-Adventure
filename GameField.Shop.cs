@@ -15,6 +15,17 @@ public sealed partial class GameField
     internal bool InShop => _world.IsShop;
     internal bool NearShopkeeper => _world.IsShop && _world.NearShopkeeper;
 
+    internal void ApplyShopClassChange()
+    {
+        if (!_world.IsShop) throw new InvalidOperationException("Classes can only change inside a shop.");
+        _world.ApplyShopClassChange(_world);
+        _surface.ApplyShopClassChange(_world);
+        foreach (var site in _caveSites.Values) site.World.ApplyShopClassChange(_world);
+        _castleWorld?.ApplyShopClassChange(_world);
+        ClearInput();
+        InvalidateVisual();
+    }
+
     private static readonly Brush ShopOutsideBrush = CreateBrush(14, 10, 8);
     private static readonly Brush ShopFloorBrush = CreateBrush(124, 86, 52);
     private static readonly Brush ShopPlankBrush = CreateBrush(98, 66, 38, 150);
@@ -32,9 +43,12 @@ public sealed partial class GameField
     private static readonly Brush RobeTrimBrush = CreateBrush(224, 184, 80);
     private static readonly Brush KeeperSkinBrush = CreateBrush(228, 184, 148);
     private static readonly Brush BeardBrush = CreateBrush(220, 220, 224);
-    private static readonly Brush ShopMarkerBrush = CreateBrush(255, 150, 40);
+    private static readonly Brush ShopMarkerBrush = CreateBrush(230, 90, 255);
     private static readonly Pen ShopMarkerBorderPen = CreatePen(ShopMarkerBrush, 2);
     private static readonly Pen ShopOutlinePen = CreatePen(CreateBrush(30, 18, 10), 1.6);
+    private static readonly Geometry ShopkeeperHat = CreatePolygon(
+        new Point(-24, -118), new Point(0, -160), new Point(24, -118));
+    private static Drawing? _shopRoomDrawing;
 
     private void CheckShopTransition()
     {
@@ -102,6 +116,18 @@ public sealed partial class GameField
 
     private static void DrawShopRoom(DrawingContext dc)
     {
+        if (_shopRoomDrawing is null)
+        {
+            var group = new DrawingGroup();
+            using (var context = group.Open()) RenderShopRoom(context);
+            group.Freeze();
+            _shopRoomDrawing = group;
+        }
+        dc.DrawDrawing(_shopRoomDrawing);
+    }
+
+    private static void RenderShopRoom(DrawingContext dc)
+    {
         const double hw = GameWorld.ShopRoomHalfWidth;
         const double hh = GameWorld.ShopRoomHalfHeight;
         var cx = GameWorld.BaseX;
@@ -158,13 +184,24 @@ public sealed partial class GameField
         dc.DrawEllipse(PlayerShadowBrush, null, new Point(x, y + 4), 44, 13);
         // Robe, head, beard and hat.
         dc.DrawRoundedRectangle(RobeBrush, ShopOutlinePen, new Rect(x - 30, y - 92 + bob, 60, 92), 18, 14);
+        for (var fold = -2; fold <= 2; fold++)
+        {
+            dc.DrawLine(HeroFoldPen, new Point(x + fold * 7, y - 65 + bob),
+                new Point(x + fold * 11, y - 5 + bob));
+            dc.DrawLine(HeroSeamPen, new Point(x + fold * 7 - 1, y - 60 + bob),
+                new Point(x + fold * 11 - 1, y - 8 + bob));
+        }
         dc.DrawRectangle(RobeTrimBrush, null, new Rect(x - 30, y - 50 + bob, 60, 6));
         dc.DrawEllipse(KeeperSkinBrush, ShopOutlinePen, new Point(x, y - 104 + bob), 17, 18);
         dc.DrawEllipse(BeardBrush, ShopOutlinePen, new Point(x, y - 92 + bob), 14, 12);
+        for (var strand = -3; strand <= 3; strand++)
+            dc.DrawLine(HeroFoldPen, new Point(x + strand * 3, y - 100 + bob),
+                new Point(x + strand * 2, y - 83 - Math.Abs(strand) + bob));
         dc.DrawEllipse(Brushes.Black, null, new Point(x - 6, y - 108 + bob), 2, 2);
         dc.DrawEllipse(Brushes.Black, null, new Point(x + 6, y - 108 + bob), 2, 2);
-        dc.DrawGeometry(RobeBrush, ShopOutlinePen, Geometry.Parse(
-            string.Create(CultureInfo.InvariantCulture, $"M {x - 24},{y - 118 + bob} L {x},{y - 160 + bob} L {x + 24},{y - 118 + bob} Z")));
+        dc.PushTransform(new TranslateTransform(x, y + bob));
+        dc.DrawGeometry(RobeBrush, ShopOutlinePen, ShopkeeperHat);
+        dc.Pop();
         // Counter in front of the shopkeeper.
         var counter = new Rect(x - 150, y + 36, 300, 46);
         dc.DrawRectangle(WoodMidBrush, ShopOutlinePen, counter);
