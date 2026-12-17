@@ -34,6 +34,10 @@ internal sealed class RoundState
     [JsonRequired] public PowerUp[] PowerUps { get; set; } = [];
     [JsonRequired] public Treasure[] Treasure { get; set; } = [];
     public ArmorDrop[] ArmorDrops { get; set; } = [];
+    public Encounter[] Encounters { get; set; } = [];
+    public BiomeFeature[] BiomeFeatures { get; set; } = [];
+    public double BiomeTime { get; set; }
+    public double RunePowerRemaining { get; set; }
     [JsonRequired] public Hazard[] Hazards { get; set; } = [];
     public Landmark[] Landmarks { get; set; } = [];
     public Cave[] Caves { get; set; } = [];
@@ -67,6 +71,7 @@ internal sealed class RoundState
                 Enum.IsDefined(e.Kind) && Nonnegative(e.Speed) && Nonnegative(e.StunTimer) && Nonnegative(e.ShotCooldown) &&
                 (!e.CastleGuard || e.CastleRoom is 0 or 1) &&
                 Nonnegative(e.SpecialCooldown) && Nonnegative(e.SpecialCharge) &&
+                Position(e.SpecialAimX, e.SpecialAimY) &&
                 e.SpecialCharge <= GameWorld.BossSpecialChargeTime &&
                 double.IsFinite(e.Heading) && double.IsFinite(e.Timer) && e.ArmorHitsRemaining is >= 0 and <= 2 && e.DamageTaken >= 0) &&
             Arrows is not null && Arrows.Length <= 10000 && Arrows.All(a => a is not null && Position(a.X, a.Y) &&
@@ -81,6 +86,10 @@ internal sealed class RoundState
             ArmorDrops is not null && ArmorDrops.Length <= GameWorld.MaxArmorDrops &&
                 ArmorDrops.All(drop => drop is not null && Position(drop.X, drop.Y) && drop.Item is not null && drop.Item.IsValid()) &&
             ArmorDrops.Select(drop => drop.Item.Id).Distinct().Count() == ArmorDrops.Length &&
+            Encounters is not null && Encounters.Length <= 4 && Encounters.All(e => e is not null && e.IsValid()) &&
+            Encounters.Select(e => e.Kind).Distinct().Count() == Encounters.Length &&
+            BiomeFeatures is not null && BiomeFeatures.Length <= 8 && BiomeFeatures.All(f => f is not null && f.IsValid()) &&
+            Nonnegative(BiomeTime) && BiomeTime < 120 && Nonnegative(RunePowerRemaining) && RunePowerRemaining <= 10 &&
             Hazards is not null && Hazards.Length <= 5000 && Hazards.All(h => Position(h.X, h.Y)) &&
             Landmarks is not null && Landmarks.Length <= 1000 &&
                 Landmarks.All(l => Position(l.X, l.Y) && Enum.IsDefined(l.Kind)) &&

@@ -19,9 +19,11 @@ internal sealed partial class GameProgress
     [JsonRequired] public int ShieldLevel { get; set; }
     public bool SkillUnlocked { get; set; }
     [JsonIgnore] public double SkillCooldown { get; set; }
+    [JsonIgnore] public double DefenseCooldown { get; set; }
     public Difficulty Difficulty { get; set; } = Difficulty.Normal;
     public CharacterClass Character { get; set; } = CharacterClass.Archer;
     public RoundState? Round { get; set; }
+    public PlayerSettings Settings { get; set; } = new();
 
     public int UpgradeLevel(UpgradeKind kind) => kind switch
     {
@@ -42,7 +44,8 @@ internal sealed partial class GameProgress
         {
             static decimal Spent(int ranks) => 10m * ranks * (ranks + 3m);
             var spent = Spent(DamageLevel) + Spent(MovementLevel) + Spent(FireRateLevel) +
-                Spent(ShieldLevel) + (SkillUnlocked ? 500 : 0);
+                Spent(ShieldLevel) + (SkillUnlocked ? 500 : 0) +
+                (Specialization != SkillPath.None ? SpecializationCost : 0);
             return (int)Math.Min(int.MaxValue, spent / 2);
         }
     }
@@ -108,6 +111,8 @@ internal sealed partial class GameProgress
         ShieldLevel = 0;
         SkillUnlocked = false;
         SkillCooldown = 0;
+        DefenseCooldown = 0;
+        Specialization = SkillPath.None;
         if (Round is not null)
         {
             Round.ShieldCharges = Math.Min(Round.ShieldCharges, 1);
@@ -120,6 +125,8 @@ internal sealed partial class GameProgress
         copy.ArmorInventory = [.. ArmorInventory];
         copy.EquippedArmorIds = (Guid?[])EquippedArmorIds.Clone();
         copy.ArmorStock = [.. ArmorStock];
+        copy.FavoriteArmorIds = [.. FavoriteArmorIds];
+        copy.Settings = Settings.Copy();
         return copy;
     }
 
@@ -134,6 +141,8 @@ internal sealed partial class GameProgress
         ShieldLevel = other.ShieldLevel;
         SkillUnlocked = other.SkillUnlocked;
         SkillCooldown = other.SkillCooldown;
+        DefenseCooldown = other.DefenseCooldown;
+        Specialization = other.Specialization;
         Difficulty = other.Difficulty;
         Character = other.Character;
         Round = other.Round;
@@ -141,10 +150,14 @@ internal sealed partial class GameProgress
         EquippedArmorIds = (Guid?[])other.EquippedArmorIds.Clone();
         ArmorStockLevel = other.ArmorStockLevel;
         ArmorStock = [.. other.ArmorStock];
+        FavoriteArmorIds = [.. other.FavoriteArmorIds];
+        Settings = other.Settings.Copy();
     }
 
     public bool IsValid() =>
-        Version == 1 && UnlockedLevel >= 1 && Gold >= 0 && Enum.IsDefined(Difficulty) && Enum.IsDefined(Character) && IsArmorValid() &&
+        Version == 1 && UnlockedLevel >= 1 && Gold >= 0 && Enum.IsDefined(Difficulty) && Enum.IsDefined(Character) &&
+        Enum.IsDefined(Specialization) && (SkillUnlocked || Specialization == SkillPath.None) && IsArmorValid() &&
+        Settings is not null && Settings.IsValid() &&
         (Round is null || Round.IsValid()) &&
         DamageLevel >= 0 && MovementLevel >= 0 && FireRateLevel >= 0 && ShieldLevel >= 0;
 }

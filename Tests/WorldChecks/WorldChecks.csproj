@@ -13,6 +13,14 @@
     <Compile Include="..\..\GameProgress.cs" Link="GameProgress.cs" />
     <Compile Include="..\..\Armor.cs" Link="Armor.cs" />
     <Compile Include="..\..\GameWorld.Armor.cs" Link="GameWorld.Armor.cs" />
+    <Compile Include="..\..\GameWorld.Defense.cs" Link="GameWorld.Defense.cs" />
+    <Compile Include="..\..\GameWorld.Encounters.cs" Link="GameWorld.Encounters.cs" />
+    <Compile Include="..\..\GameWorld.Specializations.cs" Link="GameWorld.Specializations.cs" />
+    <Compile Include="..\..\FrameDiagnostics.cs" Link="FrameDiagnostics.cs" />
+    <Compile Include="..\..\SimulationClock.cs" Link="SimulationClock.cs" />
+    <Compile Include="..\..\GameWorld.Spatial.cs" Link="GameWorld.Spatial.cs" />
+    <Compile Include="..\..\PlayerSettings.cs" Link="PlayerSettings.cs" />
+    <Compile Include="..\..\GameWorld.Biomes.cs" Link="GameWorld.Biomes.cs" />
     <Compile Include="..\..\ProgressSaveQueue.cs" Link="ProgressSaveQueue.cs" />
     <Compile Include="..\..\RoundState.cs" Link="RoundState.cs" />
   </ItemGroup>

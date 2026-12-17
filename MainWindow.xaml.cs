@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         }
 
         Playfield.SetProgress(_progress);
+        ApplySettings();
         _roundStarted = false;
         if (_savedLevel <= 1 && _progress.Round is null)
         {
@@ -140,12 +141,18 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key is not (Key.I or Key.Escape)) return;
+        if (SettingsKeyDown(e))
+        {
+            e.Handled = true;
+            return;
+        }
+        var equipmentKey = _progress.Settings.Matches(InputAction.Equipment, e.Key.ToString());
+        if (!equipmentKey && e.Key != Key.Escape) return;
         e.Handled = true;
         if (e.IsRepeat) return;
         if (EquipmentOverlay.Visibility == Visibility.Visible)
             CloseEquipment();
-        else if (e.Key == Key.I)
+        else if (equipmentKey)
             ShowEquipment();
         else if (PauseOverlay.Visibility == Visibility.Visible)
             ContinueGame_Click(sender, e);
@@ -160,7 +167,7 @@ public partial class MainWindow : Window
 
     private void ContinueGame_Click(object sender, RoutedEventArgs e)
     {
-        if (_loadingTask is not null || _closingInProgress) return;
+        if (_loadingTask is not null || _closingInProgress || SettingsOverlay.Visibility == Visibility.Visible) return;
         PauseOverlay.Visibility = Visibility.Collapsed;
         if (ShopOverlay.Visibility == Visibility.Visible)
             ShopLeaveButton.Focus();
@@ -392,11 +399,44 @@ public partial class MainWindow : Window
         UpdateButton(SkillButton, UpgradeKind.Skill, $"{GameWorld.SkillName(_progress.Character)} (Q)");
         SkillDescriptionText.Text = $"{GameWorld.SkillDescription(_progress.Character)} " +
             $"{GameWorld.SkillCooldownSeconds / ArmorEffects.Multiplier(_progress.ArmorBonuses.Skill):0.0}-second cooldown with armor.";
+        foreach (var button in new[] { SkillFirstButton, SkillSecondButton })
+        {
+            var path = Enum.Parse<SkillPath>((string)button.Tag);
+            button.Content = new TextBlock
+            {
+                Text = $"{GameWorld.PathName(_progress.Character, path)} - {GameProgress.SpecializationCost}g\n" +
+                    GameWorld.PathDescription(_progress.Character, path) +
+                    (_progress.Specialization == path ? "\nCHOSEN" : ""),
+                TextWrapping = TextWrapping.Wrap, FontSize = 11
+            };
+            button.IsEnabled = _checkpoints is not null && _purchaseTask is null && !_closingInProgress &&
+                _progress.SkillUnlocked && _progress.Specialization == SkillPath.None &&
+                _progress.Gold >= GameProgress.SpecializationCost;
+        }
         ClassRefundText.Text = $"Current: {_progress.Character}. Switching removes all purchased upgrades " +
             $"and your skill, refunding 50% of their cost: {_progress.ClassChangeRefund} gold.";
         foreach (var button in new[] { ShopArcherButton, ShopSwordsmanButton, ShopWizardButton })
             button.IsEnabled = _checkpoints is not null && _purchaseTask is null && !_closingInProgress &&
                 button.Tag is string tag && tag != _progress.Character.ToString();
+    }
+
+    private async void SpecializeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag } || !Enum.TryParse<SkillPath>(tag, out var path) ||
+            _purchaseTask is not null || _closingInProgress || _checkpoints is null ||
+            !Playfield.InShop || ShopOverlay.Visibility != Visibility.Visible) return;
+        _purchaseTask = SpecializeAsync(path);
+        UpdateShop();
+        await _purchaseTask;
+        _purchaseTask = null;
+        UpdateShop();
+    }
+
+    private async Task SpecializeAsync(SkillPath path)
+    {
+        var proposed = _progress.Copy();
+        if (proposed.TrySpecialize(path) && await QueueSave(proposed))
+            _progress.CopyFrom(proposed);
     }
 
     private void UpdateButton(Button button, UpgradeKind kind, string label)

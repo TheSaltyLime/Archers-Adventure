@@ -157,12 +157,12 @@ public sealed partial class GameField
         dc.Pop();
     }
 
-    private static void DrawFallingLeaves(DrawingContext dc, Rock tree, TreeSeason season, double time)
+    private static void DrawFallingLeaves(DrawingContext dc, Rock tree, TreeSeason season, double time, int budget)
     {
         var species = SpeciesForTree(tree);
         if (species == TreeSpecies.Pine || season == TreeSeason.Winter) return;
         var palette = PaletteForTree(species, season);
-        var count = season == TreeSeason.Autumn ? 6 : 2;
+        var count = Math.Min(budget, season == TreeSeason.Autumn ? 6 : 2);
         var seed = tree.X * 0.017 + tree.Y * 0.031;
         var height = tree.Radius * (species == TreeSpecies.Birch ? 5.2 : species == TreeSpecies.Maple ? 4.5 : 4.2);
         for (var leaf = 0; leaf < count; leaf++)

@@ -36,6 +36,7 @@ The download includes the .NET runtime; no separate installation is needed.
 | Space | Attack the way you are facing |
 | E | Talk to the shopkeeper |
 | Q | Use purchased class skill |
+| Shift | Archer dodge roll, swordsman forward block, or collision-safe wizard blink |
 | I | Open / close equipment and inventory (pauses play) |
 | Esc | Open / close the pause menu; closes equipment first if open |
 | Tab | Toggle the large map |
@@ -46,6 +47,71 @@ The pause menu offers **Continue** (or press Esc again) and **Restart at level 1
 Restart generates a fresh level-1 field with your current character, gold, upgrades,
 and equipment, keeping unlocked progression. Continuing from a paused shop returns
 to the shopkeeper without resuming combat.
+
+Defenses have short cooldowns shown on the HUD. Archer rolls grant brief protection
+and faster movement; swordsmen block hits from their facing half-plane for 0.9 seconds;
+wizards blink along their last movement direction without crossing terrain.
+Optional encounter sites offer a 20-second watchpost defense, prisoner escort
+to home, 15-second cursed shrine challenge, or 4-second treasure excavation. Approach
+a site to see its instructions, then press the interact key (E by default) to begin.
+For timed encounters, stay inside the marked 900-unit radius; leaving resets the
+timer and returning starts it again. The on-screen panel shows progress and warnings
+even when the site is offscreen. Being caught cancels unfinished encounters.
+Completed encounters award gold once and are saved.
+Shrines slow movement and seal defenses during the challenge, then drop epic armor.
+Bosses enter new phases near two-thirds and one-third health, with wider volleys,
+faster specials, and escape lanes in radial attacks. Ground markers and an audible
+warning announce specials; targeted attacks lock their destination when charging begins.
+
+Inventory can be sorted by slot, quality, level, or sale value. Selecting owned or
+shop armor compares it with the currently worn piece and previews the resulting
+clamped armor multipliers. Mark favorites to protect them from individual and bulk
+sales; **Sell all unworn, unfavorited** never sells equipped or protected items.
+
+After buying Q at a shop, choose one of two mutually exclusive 350-gold branches:
+archer **Sniper volley** (longer, narrower, stronger) or **Frost fan** (wider, weaker,
+long stun); swordsman **Fault line** (long forward fissure) or **Glacial ring**
+(wider, weaker, long stun); wizard **Burning ground** (3-second lingering damage)
+or **Chain detonation** (up to 8 nearby defeated enemies explode). Branch purchases
+save before applying and reset with session upgrades or class changes; half their
+cost is included in class-switch refunds.
+
+Press **F3** for rolling CPU update/draw-submission p95, frame interval p95/max,
+and per-frame update/draw allocation diagnostics. These exclude GPU/compositor time.
+Run `dotnet run --project Tests\WorldChecks\WorldChecks.csproj -c Release -- --stress-checks`
+for a deterministic crowded-combat diagnostic; timing output is not an FPS guarantee.
+
+Simulation runs at 60 fixed steps per second independently of rendering, with at
+most eight catch-up steps per rendered frame. Excess stall time is discarded rather
+than creating an unbounded backlog, and F3 reports that time. Projectile collisions
+use a rebuilt enemy spatial grid on large encounters; every enemy still updates,
+including actors outside the viewport.
+
+Open **Esc > Settings and controls** to choose Low/Medium/High decorative effects,
+reduced motion, an 85%-135% menu scale, and custom gameplay keys. Low quality removes
+decorative leaves, trails, and skill particles, never attacks or warnings. Reduced
+motion also freezes ambient animation. Menu scale does not resize the world.
+Click an action then press a letter, arrow, Space, Tab, Enter, or Shift; duplicate
+bindings are rejected. Esc and F3 remain reserved. Changes apply only after a
+successful save; Back discards unapplied changes, and Restore defaults is available.
+
+## Biomes
+
+New surface fields cycle through five biomes in three-level bands: forest (1-3),
+swamp (4-6), snow (7-9), ruins (10-12), and volcanic (13-15), then repeat.
+Seasonal trees remain, and each biome changes the ground palette, terrain details,
+and part of the enemy mix without unlocking monsters ahead of their normal levels.
+
+- **Forest:** ranger camps grant a shield charge, then recover for 20 seconds.
+- **Swamp:** bogs slow players and enemies. Interact to raise a safe crossing for 20 seconds.
+- **Snow:** ice patches add momentum and gradual turning; movement drifts briefly after release.
+- **Ruins:** activate runes for +25% attack damage for 10 seconds, alerting nearby enemies.
+- **Volcanic:** vents show an orange warning before a red eruption. Interact to seal them for 20 seconds.
+
+Use your interact key (default E) near terrain features. Terrain positions, cooldowns,
+and volcanic timing persist in checkpoints. Previously saved fields keep their layout;
+new encounters and terrain are generated on new fields. Optional objectives appear
+as cyan dots on the minimap.
 
 ## Characters
 

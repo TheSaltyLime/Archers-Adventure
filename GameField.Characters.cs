@@ -63,7 +63,7 @@ public sealed partial class GameField
                     startY + (endY - startY) * t - Math.Sin(t * Math.PI) * 95);
                 dc.DrawEllipse(InfernoGlowBrush, null,
                     new Point(center.X, startY + (endY - startY) * t), 70, 24);
-                for (var i = 9; i >= 1; i--)
+                for (var i = ParticleBudget(9); i >= 1; i--)
                 {
                     var trailT = Math.Max(0, t - i * 0.025);
                     var trail = new Point(startX + (endX - startX) * trailT,
@@ -80,12 +80,12 @@ public sealed partial class GameField
                 var t = Math.Min(1, (age - _world.SkillTravelDuration) / GameWorld.FireballExpandTime);
                 var radius = _world.InfernoRadius * t;
                 var center = new Point(endX, endY);
-                dc.PushOpacity(1 - t * t);
+                dc.PushOpacity(_world.Progress.Specialization == SkillPath.First && t >= 1 ? 0.3 : 1 - t * t);
                 dc.DrawEllipse(InfernoGlowBrush, null, center, radius, radius);
                 dc.DrawEllipse(InfernoCoreBrush, null, center, radius * 0.5, radius * 0.5);
                 dc.DrawEllipse(null, SkillFirePen, center, radius, radius);
                 DrawSkillParticles(dc, center, radius * 0.9, t * 5);
-                for (var i = 0; i < 18; i++)
+                for (var i = 0; i < ParticleBudget(18); i++)
                 {
                     var angle = i * Math.Tau / 18 + Math.Sin(i * 3.7) * 0.08;
                     var spread = 0.55 + (i % 4) * 0.1;
@@ -102,6 +102,20 @@ public sealed partial class GameField
                     dc.Pop();
                 }
                 dc.Pop();
+                if (_world.Progress.Specialization == SkillPath.Second && t >= 1)
+                {
+                    var chainRadius = 220 * Math.Clamp(
+                        (age - _world.SkillTravelDuration - GameWorld.FireballExpandTime) / .3, 0, 1);
+                    var count = 0;
+                    foreach (var source in _world.Enemies)
+                    {
+                        var dx = source.X - endX;
+                        var dy = source.Y - endY;
+                        if (!source.Defeated || dx * dx + dy * dy > _world.InfernoRadius * _world.InfernoRadius ||
+                            ++count > 8) continue;
+                        dc.DrawEllipse(null, SkillFirePen, new Point(source.X, source.Y), chainRadius, chainRadius);
+                    }
+                }
             }
         }
         else
@@ -110,7 +124,15 @@ public sealed partial class GameField
             dc.PushOpacity(1 - t);
             if (_world.Character == CharacterClass.Swordsman)
             {
-                var radius = 320 * Math.Sqrt(t);
+                var radius = (_world.Progress.Specialization == SkillPath.Second ? 440 : 320) * Math.Sqrt(t);
+                if (_world.Progress.Specialization == SkillPath.First)
+                {
+                    var end = new Point(startX + _world.SkillDirection.X * 800, startY + _world.SkillDirection.Y * 800);
+                    dc.DrawLine(SkillBladePen, new Point(startX, startY), end);
+                    dc.DrawEllipse(DustBrush, null, end, 65, 50);
+                    dc.Pop();
+                    return;
+                }
                 dc.DrawEllipse(DustBrush, null, new Point(startX, startY), radius, radius);
                 dc.DrawEllipse(null, SkillBladePen, new Point(startX, startY), radius, radius);
                 for (var i = 0; i < 14; i++)
@@ -141,7 +163,9 @@ public sealed partial class GameField
                 if (length > 0.001)
                     for (var i = -4; i <= 4; i++)
                     {
-                        var angle = Math.Atan2(dy, dx) + i * 0.1;
+                        var angle = Math.Atan2(dy, dx) + i *
+                            (_world.Progress.Specialization == SkillPath.First ? .04 :
+                            _world.Progress.Specialization == SkillPath.Second ? .2 : .1);
                         var dir = new Vector(Math.Cos(angle), Math.Sin(angle));
                         var side = new Vector(-dir.Y, dir.X);
                         var head = new Point(startX, startY - 35) + dir * (length * Math.Min(1, t * 3));
@@ -159,9 +183,13 @@ public sealed partial class GameField
         }
     }
 
-    private static void DrawSkillParticles(DrawingContext dc, Point center, double radius, double phase)
+    private int ParticleBudget(int full) => _world.Progress.Settings.ReducedMotion ? 0 :
+        _world.Progress.Settings.Effects == EffectQuality.High ? full :
+        _world.Progress.Settings.Effects == EffectQuality.Medium ? full / 2 : 0;
+
+    private void DrawSkillParticles(DrawingContext dc, Point center, double radius, double phase)
     {
-        for (var i = 0; i < 24; i++)
+        for (var i = 0; i < ParticleBudget(24); i++)
         {
             var angle = i * 2.399963 + phase * 0.35;
             var distance = radius * (0.65 + i % 5 * 0.07);
@@ -532,6 +560,7 @@ public sealed partial class GameField
 
     private static void DrawSwordTrail(DrawingContext dc, GameWorld world, double walkSwing)
     {
+        if (world.Progress.Settings.ReducedMotion || world.Progress.Settings.Effects == EffectQuality.Low) return;
         if (world.ShotAge < world.DrawTime * 0.45 || world.ShotAge >= world.DrawTime * 1.85) return;
         for (var sample = 1; sample <= 2; sample++)
         {

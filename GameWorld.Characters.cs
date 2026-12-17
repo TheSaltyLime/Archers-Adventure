@@ -4,6 +4,7 @@ internal enum SwordAttackKind { Overhead, Diagonal, Crosswise, Backhand }
 
 internal sealed partial class GameWorld
 {
+    internal event Action? BossWarning;
     public CharacterClass Character { get; private set; }
     internal const double SwordAnimationDurationFactor = 3.25;
     private int _swordComboStep = -1;
@@ -34,6 +35,7 @@ internal sealed partial class GameWorld
         BowCooldown = 0;
         SwordWhirlwind = false;
         _skillAge = double.PositiveInfinity;
+        DefenseRemaining = 0;
         ShieldCharges = Math.Min(ShieldCharges, 1);
     }
     public bool SwordWhirlwind { get; private set; }
@@ -47,6 +49,7 @@ internal sealed partial class GameWorld
     internal double SkillAge => _skillAge;
     internal (double X, double Y) SkillStart => (_skillStartX, _skillStartY);
     internal (double X, double Y) SkillEnd => (_skillEndX, _skillEndY);
+    internal (double X, double Y) SkillDirection { get; private set; }
 
     internal static string SkillName(CharacterClass character) => character switch
     {
@@ -69,6 +72,9 @@ internal sealed partial class GameWorld
 
         Progress.SkillCooldown = SkillCooldownSeconds / ArmorSkillMultiplier;
         _skillAge = 0;
+        _chainTriggered = false;
+        _burnTick = 0;
+        _infernoExpanded = false;
         SkillTravelDuration = FireballTravelTime / MovementSpeedMultiplier;
         _skillStartX = PlayerX;
         _skillStartY = PlayerY;
@@ -78,7 +84,9 @@ internal sealed partial class GameWorld
         if (length < 0.0001) { dx = 0; dy = 1; length = 1; }
         dx /= length;
         dy /= length;
-        var travel = Character == CharacterClass.Wizard ? 400 : Character == CharacterClass.Archer ? 900 : 0;
+        SkillDirection = (dx, dy);
+        var travel = Character == CharacterClass.Wizard ? 400 : Character == CharacterClass.Archer
+            ? Progress.Specialization == SkillPath.First ? 1500 : 900 : 0;
         var hit = travel > 0 ? FindTerrainHit(PlayerX, PlayerY, dx * travel, dy * travel) : 1;
         var fraction = Math.Clamp(hit - 0.001, 0, 1);
         _skillEndX = Math.Clamp(PlayerX + dx * travel * fraction, 0, FieldSize);
@@ -92,12 +100,20 @@ internal sealed partial class GameWorld
                 var ex = enemy.X - PlayerX;
                 var ey = enemy.Y - PlayerY;
                 var distanceSquared = ex * ex + ey * ey;
-                var inRange = Character == CharacterClass.Swordsman
-                    ? distanceSquared <= 320 * 320
-                    : distanceSquared <= 900 * 900 && ex * dx + ey * dy >= Math.Sqrt(distanceSquared) * 0.9;
+                var path = Progress.Specialization;
+                var range = Character == CharacterClass.Swordsman
+                    ? path == SkillPath.First ? 800 : path == SkillPath.Second ? 440 : 320
+                    : path == SkillPath.First ? 1500 : 900;
+                var cone = Character == CharacterClass.Swordsman
+                    ? path == SkillPath.First ? 0.92 : -1
+                    : path == SkillPath.First ? 0.98 : path == SkillPath.Second ? 0.65 : 0.9;
+                var inRange = distanceSquared <= range * range &&
+                    ex * dx + ey * dy >= Math.Sqrt(distanceSquared) * cone;
                 if (inRange && FindTerrainHit(PlayerX, PlayerY, ex, ey) >= 1)
-                    DamageEnemy(enemy, (long)Math.Ceiling(((Character == CharacterClass.Swordsman ? 10L : 6L) +
-                        Progress.DamageLevel) * ArmorSkillMultiplier), false);
+                    DamageEnemy(enemy, (long)Math.Ceiling(((Character == CharacterClass.Swordsman
+                        ? path == SkillPath.First ? 14L : path == SkillPath.Second ? 6L : 10L
+                        : path == SkillPath.First ? 12L : path == SkillPath.Second ? 4L : 6L) +
+                        Progress.DamageLevel) * ArmorSkillMultiplier), path == SkillPath.Second);
             }
         }
         return true;
@@ -108,8 +124,10 @@ internal sealed partial class GameWorld
         Progress.SkillCooldown = Math.Max(0, Progress.SkillCooldown - elapsedSeconds);
         if (double.IsPositiveInfinity(_skillAge)) return;
         _skillAge += elapsedSeconds;
-        var duration = Character == CharacterClass.Wizard ? SkillTravelDuration + FireballExpandTime : 0.45;
-        if (Character == CharacterClass.Wizard && _skillAge >= SkillTravelDuration)
+        var duration = Character == CharacterClass.Wizard ? SkillTravelDuration + FireballExpandTime +
+            (Progress.Specialization == SkillPath.First ? 3 :
+                Progress.Specialization == SkillPath.Second ? 0.4 : 0) : 0.45;
+        if (Character == CharacterClass.Wizard && _skillAge >= SkillTravelDuration && !_infernoExpanded)
         {
             var radius = InfernoRadius * Math.Min(1, (_skillAge - SkillTravelDuration) / FireballExpandTime);
             var radiusSquared = radius * radius;
@@ -123,7 +141,9 @@ internal sealed partial class GameWorld
                     DamageEnemy(enemy, enemy.MaxHealth - enemy.DamageTaken, false, armorDamage: false);
                 }
             }
+            if (_skillAge >= SkillTravelDuration + FireballExpandTime) _infernoExpanded = true;
         }
+        UpdateSkillBranch(elapsedSeconds);
         if (_skillAge >= duration) _skillAge = double.PositiveInfinity;
     }
     private double AttackWindup => Character switch
@@ -177,16 +197,24 @@ internal sealed partial class GameWorld
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    private bool CanDamageCastleEnemy(Enemy enemy) => !IsCastle || enemy.Kind != BatKind.Boss ||
-        CurrentCastleRoom == 2 && CastleGuardsRemaining == 0;
+    private bool CanDamageCastleEnemy(Enemy enemy) => !IsCastle || (enemy.CastleGuard
+        ? CurrentCastleRoom == enemy.CastleRoom
+        : enemy.Kind != BatKind.Boss || CurrentCastleRoom == 2 && CastleGuardsRemaining == 0);
 
     private void DamageEnemy(Enemy target, long damage, bool frost, bool armorDamage = true)
     {
         if (target.Defeated || !CanDamageCastleEnemy(target)) return;
-        var multiplier = armorDamage ? ArmorEffects.Multiplier(Progress.ArmorBonuses.Damage) : 1;
+        var multiplier = armorDamage ? ArmorEffects.Multiplier(Progress.ArmorBonuses.Damage) *
+            (RunePowerRemaining > 0 ? 1.25 : 1) : 1;
         var appliedDamage = (int)Math.Min(Math.Ceiling(damage * multiplier),
             int.MaxValue - target.DamageTaken);
+        var previousPhase = target.Phase;
         target.DamageTaken += appliedDamage;
+        if (!target.Defeated && target.Phase != previousPhase)
+        {
+            BossWarning?.Invoke();
+            ArmorNotice?.Invoke($"Boss phase {target.Phase}: wider volleys and faster special attacks!");
+        }
         EnemyHit?.Invoke(target.X, target.Y, appliedDamage, target.Defeated);
         if (target.Defeated)
         {

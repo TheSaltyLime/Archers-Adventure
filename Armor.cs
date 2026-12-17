@@ -58,6 +58,40 @@ internal sealed partial class GameProgress
     public Guid?[] EquippedArmorIds { get; set; } = new Guid?[4];
     public int ArmorStockLevel { get; set; }
     public List<ArmorItem> ArmorStock { get; set; } = [];
+    public List<Guid> FavoriteArmorIds { get; set; } = [];
+
+    public bool TryToggleFavorite(Guid id)
+    {
+        if (!ArmorInventory.Exists(item => item.Id == id)) return false;
+        if (!FavoriteArmorIds.Remove(id)) FavoriteArmorIds.Add(id);
+        return true;
+    }
+
+    public int SellUnwantedArmor()
+    {
+        var sold = 0;
+        for (var i = ArmorInventory.Count - 1; i >= 0; i--)
+            if (TrySellArmor(ArmorInventory[i].Id)) sold++;
+        return sold;
+    }
+
+    public string ArmorComparison(ArmorItem item)
+    {
+        var current = EquippedArmor(item.Slot);
+        var proposed = Copy();
+        if (!proposed.ArmorInventory.Exists(owned => owned.Id == item.Id))
+            proposed.ArmorInventory.Add(item);
+        proposed.EquippedArmorIds[(int)item.Slot] = item.Id;
+        var before = ArmorBonuses;
+        var after = proposed.ArmorBonuses;
+        static string Compare(string label, double a, double b) =>
+            $"{label}: {ArmorEffects.Multiplier(a):0.00}x -> {ArmorEffects.Multiplier(b):0.00}x";
+        return $"Equipped: {current?.Name ?? "Empty"}\nResulting armor multipliers:\n" +
+            Compare("Movement", before.Movement, after.Movement) + "\n" +
+            Compare("Attack power", before.Damage, after.Damage) + "\n" +
+            Compare("Attack speed", before.AttackRate, after.AttackRate) + "\n" +
+            Compare("Skill power/recovery", before.Skill, after.Skill);
+    }
 
     public ArmorItem? EquippedArmor(ArmorSlot slot)
     {
@@ -132,7 +166,7 @@ internal sealed partial class GameProgress
     public bool TrySellArmor(Guid id)
     {
         var item = ArmorInventory.Find(owned => owned.Id == id);
-        if (item is null || EquippedArmorIds[(int)item.Slot] == id) return false;
+        if (item is null || EquippedArmorIds[(int)item.Slot] == id || FavoriteArmorIds.Contains(id)) return false;
         ArmorInventory.Remove(item);
         AddGold(item.SellPrice);
         return true;
@@ -141,6 +175,8 @@ internal sealed partial class GameProgress
     private bool IsArmorValid()
     {
         if (ArmorInventory is null || ArmorInventory.Count > InventoryCapacity ||
+            FavoriteArmorIds is null || FavoriteArmorIds.Count > InventoryCapacity ||
+            FavoriteArmorIds.Distinct().Count() != FavoriteArmorIds.Count ||
             ArmorStock is null || ArmorStock.Count > 4 || ArmorStockLevel < 0 ||
             EquippedArmorIds is null || EquippedArmorIds.Length != 4) return false;
         var ids = new HashSet<Guid>();
@@ -149,6 +185,7 @@ internal sealed partial class GameProgress
         for (var slot = 0; slot < 4; slot++)
             if (EquippedArmorIds[slot] is { } id &&
                 !ArmorInventory.Exists(item => item.Id == id && (int)item.Slot == slot)) return false;
+        if (FavoriteArmorIds.Any(id => !ArmorInventory.Exists(item => item.Id == id))) return false;
         return true;
     }
 }

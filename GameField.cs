@@ -172,6 +172,7 @@ public sealed partial class GameField : FrameworkElement
 
     protected override void OnRender(DrawingContext drawingContext)
     {
+        using var drawMeasurement = _diagnostics.Measure(draw: true);
         base.OnRender(drawingContext);
 
         var width = ActualWidth;
@@ -193,7 +194,10 @@ public sealed partial class GameField : FrameworkElement
         drawingContext.PushTransform(new ScaleTransform(Zoom, Zoom));
         drawingContext.PushTransform(new TranslateTransform(-camera.X, -camera.Y));
         var season = SeasonForLevel(_world.Level);
-        var animationTime = Clock;
+        var animationTime = _world.Progress.Settings.ReducedMotion ? 0 : Clock;
+        var leafBudget = _world.Progress.Settings.ReducedMotion ? 0 :
+            _world.Progress.Settings.Effects == EffectQuality.High ? 6 :
+            _world.Progress.Settings.Effects == EffectQuality.Medium ? 2 : 0;
 
         var field = new Rect(0, 0, GameWorld.FieldSize, GameWorld.ProjectedHeight);
         drawingContext.DrawRectangle(ShadowBrush, null,
@@ -209,6 +213,8 @@ public sealed partial class GameField : FrameworkElement
         else if (_world.IsShop) DrawShopRoom(drawingContext);
         else if (_world.IsCave) DrawCaveGround(drawingContext, left, top, right, bottom);
         else DrawGroundTexture(drawingContext, left, top, right, bottom, _world.Level);
+        DrawBiomeTerrain(drawingContext, left, top, right, bottom);
+        DrawEncounterAreas(drawingContext, left, top, right, bottom);
 
         if (_world.IsShop || _world.IsCastle)
         {
@@ -240,7 +246,7 @@ public sealed partial class GameField : FrameworkElement
         foreach (var landmark in _world.Landmarks)
         {
             if (landmark.X >= left && landmark.X <= right && landmark.Y >= top && landmark.Y <= bottom)
-                DrawLandmark(drawingContext, landmark, season, animationTime);
+                DrawLandmark(drawingContext, landmark, season, animationTime, leafBudget);
         }
         if (_showBreadcrumbs && _world.HasFlag)
         {
@@ -258,6 +264,7 @@ public sealed partial class GameField : FrameworkElement
             if (drop.X >= left && drop.X <= right && drop.Y >= top && drop.Y <= bottom)
                 DrawArmorDrop(drawingContext, drop);
 
+        DrawEncounters(drawingContext, left, top, right, bottom);
         _drawables.Clear();
         for (var i = 0; i < _world.Walls.Count; i++)
         {
@@ -329,7 +336,7 @@ public sealed partial class GameField : FrameworkElement
                 case DrawableKind.Rock:
                     var rock = _world.Rocks[drawable.Index];
                     DrawRock(drawingContext, rock, season);
-                    if (rock.Kind == RockKind.Tree) DrawFallingLeaves(drawingContext, rock, season, animationTime);
+                    if (rock.Kind == RockKind.Tree) DrawFallingLeaves(drawingContext, rock, season, animationTime, leafBudget);
                     break;
                 case DrawableKind.Cave: DrawCaveEntrance(drawingContext, _world.Caves[drawable.Index]); break;
                 case DrawableKind.Hut: DrawHut(drawingContext, _world.Shop!.Value); break;
@@ -342,6 +349,9 @@ public sealed partial class GameField : FrameworkElement
                     break;
                 case DrawableKind.Player:
                     DrawHero(drawingContext, new Point(_world.PlayerX, _world.PlayerY), 1.8, _world);
+                    if (_world.DefenseRemaining > 0)
+                        drawingContext.DrawEllipse(null, ShieldPen,
+                            new Point(_world.PlayerX, _world.PlayerY - 40), 45, 70);
                     break;
                 case DrawableKind.Princess:
                     DrawPrincess(drawingContext, _world);
@@ -379,6 +389,7 @@ public sealed partial class GameField : FrameworkElement
             }
         }
 
+        DrawBossWarnings(drawingContext);
         DrawSkillEffect(drawingContext);
 
         foreach (var effect in _damageEffects)
@@ -415,6 +426,10 @@ public sealed partial class GameField : FrameworkElement
         else if (_world.IsShop) DrawShopPrompt(drawingContext, width, height);
         DrawAlert(drawingContext, width);
         DrawArmorNotice(drawingContext, width, height);
+        DrawAdventureStatus(drawingContext, height);
+        DrawEncounterStatus(drawingContext, width, height);
+        if (_diagnostics.Enabled)
+            AdventureText(drawingContext, _diagnosticText, new Point(14, height - 130), Brushes.White, 12);
 
         if (_world.DirectionToFlag is { } direction)
         {
@@ -440,6 +455,12 @@ public sealed partial class GameField : FrameworkElement
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (_paused || !_windowActive) return;
+        if (e.Key == Key.F3 && !e.IsRepeat)
+        {
+            _diagnostics.Enabled = !_diagnostics.Enabled;
+            e.Handled = true;
+            return;
+        }
         if (IsMovementKey(e.Key))
         {
             _pressedKeys.Add(e.Key);
@@ -447,9 +468,9 @@ public sealed partial class GameField : FrameworkElement
             return;
         }
 
-        if (e.Key == Key.Space)
+        if (Matches(InputAction.Attack, e.Key))
         {
-            _pressedKeys.Add(Key.Space);
+            _pressedKeys.Add(e.Key);
             if (!e.IsRepeat && _world.Fire(_world.FacingX, _world.FacingY))
             {
                 PlaySound(GameSound.Bow);
@@ -458,14 +479,29 @@ public sealed partial class GameField : FrameworkElement
             return;
         }
 
-        if (e.Key == Key.Q && !e.IsRepeat)
+        if (Matches(InputAction.Skill, e.Key) && !e.IsRepeat)
         {
             if (_world.UseSkill()) PlayAttackSound();
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.E && !e.IsRepeat && _world.IsShop && _world.NearShopkeeper)
+        if (Matches(InputAction.Defense, e.Key) && !e.IsRepeat)
+        {
+            if (_world.UseDefense()) PlaySound(GameSound.Pickup);
+            e.Handled = true;
+            return;
+        }
+
+        if (Matches(InputAction.Interact, e.Key) && !e.IsRepeat &&
+            (_world.InteractEncounter() || _world.InteractBiome()))
+        {
+            PlaySound(GameSound.Pickup);
+            e.Handled = true;
+            return;
+        }
+
+        if (Matches(InputAction.Interact, e.Key) && !e.IsRepeat && _world.IsShop && _world.NearShopkeeper)
         {
             ClearInput();
             ShopRequested?.Invoke(this, EventArgs.Empty);
@@ -473,21 +509,21 @@ public sealed partial class GameField : FrameworkElement
             return;
         }
 
-        if (e.Key == Key.Tab && !e.IsRepeat)
+        if (Matches(InputAction.Map, e.Key) && !e.IsRepeat)
         {
             _mapExpanded = !_mapExpanded;
             _minimapTerrain = null;
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.B && !e.IsRepeat)
+        if (Matches(InputAction.Trail, e.Key) && !e.IsRepeat)
         {
             _showBreadcrumbs = !_showBreadcrumbs;
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.M && !e.IsRepeat)
+        if (Matches(InputAction.Sound, e.Key) && !e.IsRepeat)
         {
             _soundEnabled = !_soundEnabled;
             e.Handled = true;
@@ -499,7 +535,7 @@ public sealed partial class GameField : FrameworkElement
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
-        if (IsMovementKey(e.Key) || e.Key == Key.Space)
+        if (IsMovementKey(e.Key) || Matches(InputAction.Attack, e.Key))
         {
             _pressedKeys.Remove(e.Key);
             e.Handled = true;
@@ -568,6 +604,7 @@ public sealed partial class GameField : FrameworkElement
 
     private void ClearInput()
     {
+        _simulationClock.Reset();
         _pressedKeys.Clear();
         _mouseHeld = false;
         if (IsMouseCaptured) ReleaseMouseCapture();
@@ -734,9 +771,26 @@ public sealed partial class GameField : FrameworkElement
 
     private void AdvanceFrame()
     {
+        using var updateMeasurement = _diagnostics.Measure();
         var now = Stopwatch.GetTimestamp();
-        var elapsedSeconds = Math.Min((now - _lastFrameTimestamp) / (double)Stopwatch.Frequency, 0.05);
+        _diagnostics.RecordFrame((now - _lastFrameTimestamp) / (double)Stopwatch.Frequency);
+        var elapsedSeconds = (now - _lastFrameTimestamp) / (double)Stopwatch.Frequency;
         _lastFrameTimestamp = now;
+        _diagnosticRefresh -= elapsedSeconds;
+        if (_diagnostics.Enabled && _diagnosticRefresh <= 0)
+        {
+            _diagnosticRefresh = 0.5;
+            _diagnosticText = _diagnostics.Summary() +
+                $"\nCatch-up time dropped: {_simulationClock.DroppedSeconds:0.000}s";
+        }
+        var steps = _simulationClock.Advance(elapsedSeconds);
+        for (var i = 0; i < steps && !_paused && _windowActive; i++)
+            AdvanceSimulation(SimulationClock.Step);
+        InvalidateVisual();
+    }
+
+    private void AdvanceSimulation(double elapsedSeconds)
+    {
         _alertTimer = Math.Max(0, _alertTimer - elapsedSeconds);
         _armorNoticeTime = Math.Max(0, _armorNoticeTime - elapsedSeconds);
         _shockwaveTimer = Math.Max(0, _shockwaveTimer - elapsedSeconds);
@@ -746,11 +800,11 @@ public sealed partial class GameField : FrameworkElement
             if (_damageEffects[i].Remaining <= 0) _damageEffects.RemoveAt(i);
         }
         if (_mouseHeld) FireAtMouse();
-        else if (_pressedKeys.Contains(Key.Space) && _world.Fire(_world.FacingX, _world.FacingY))
+        else if (Held(InputAction.Attack) && _world.Fire(_world.FacingX, _world.FacingY))
             PlayAttackSound();
 
-        double horizontal = (_pressedKeys.Contains(Key.D) ? 1 : 0) - (_pressedKeys.Contains(Key.A) ? 1 : 0);
-        double vertical = (_pressedKeys.Contains(Key.S) ? 1 : 0) - (_pressedKeys.Contains(Key.W) ? 1 : 0);
+        double horizontal = (Held(InputAction.MoveRight) ? 1 : 0) - (Held(InputAction.MoveLeft) ? 1 : 0);
+        double vertical = (Held(InputAction.MoveDown) ? 1 : 0) - (Held(InputAction.MoveUp) ? 1 : 0);
 
         var hadFlag = _world.HasFlag;
         var guardCount = _world.IsCastle ? _world.CastleGuardsRemaining : 0;
@@ -767,7 +821,6 @@ public sealed partial class GameField : FrameworkElement
             _progressDirty = false;
             ProgressChanged?.Invoke(this, EventArgs.Empty);
         }
-        InvalidateVisual();
         if (!hadFlag && _world.HasFlag)
         {
             FlagCollected?.Invoke(this, EventArgs.Empty);
@@ -799,6 +852,7 @@ public sealed partial class GameField : FrameworkElement
 
     private void BindWorld(GameWorld world)
     {
+        world.BossWarning += () => PlaySound(GameSound.Bat);
         world.ArmorNotice += message =>
         {
             _armorNotice = message;
@@ -988,7 +1042,8 @@ public sealed partial class GameField : FrameworkElement
 
         var remaining = Math.Max(0, boss.MaxHealth - boss.DamageTaken);
         var label = boss.Defeated ? "BOSS DEFEATED" :
-            boss.SpecialCharge > 0 ? "BOSS CHARGING BLAST!" : $"BOSS  {remaining} / {boss.MaxHealth}";
+            boss.SpecialCharge > 0 ? $"PHASE {boss.Phase}: BOSS CHARGING!" :
+            $"BOSS PHASE {boss.Phase}  {remaining} / {boss.MaxHealth}";
         var text = new FormattedText(label, System.Globalization.CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, new Typeface("Segoe UI Bold"), 14, GoldBrush,
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
@@ -1022,7 +1077,7 @@ public sealed partial class GameField : FrameworkElement
         CreateBrush(150, 150, 165), CreateBrush(60, 130, 200, 200), CreateBrush(120, 110, 95),
         CreateBrush(240, 140, 40), CreateBrush(150, 90, 210), CreateBrush(40, 130, 60)
     ];
-    private static void DrawLandmark(DrawingContext dc, Landmark landmark, TreeSeason season, double time)
+    private static void DrawLandmark(DrawingContext dc, Landmark landmark, TreeSeason season, double time, int leafBudget)
     {
         if (landmark.Kind == LandmarkKind.Campfire)
         {
@@ -1041,7 +1096,7 @@ public sealed partial class GameField : FrameworkElement
         dc.DrawDrawing(drawing);
         if (landmark.Kind == LandmarkKind.Grove)
             for (var i = 0; i < 5; i++)
-                DrawFallingLeaves(dc, GroveTree(landmark, i), season, time);
+                DrawFallingLeaves(dc, GroveTree(landmark, i), season, time, leafBudget);
     }
 
     private void DrawMinimap(DrawingContext dc, double width, double height)
@@ -1140,6 +1195,10 @@ public sealed partial class GameField : FrameworkElement
             dc.DrawEllipse(EnemyProjectileBrush, null,
                 new Point(boss.X * scale, boss.Y / GameWorld.DepthScale * scale), 4, 4);
         }
+        foreach (var encounter in _world.Encounters)
+            if (!encounter.Complete)
+                dc.DrawEllipse(Brushes.Cyan, null,
+                    new Point(encounter.X * scale, encounter.Y / GameWorld.DepthScale * scale), 2.5, 2.5);
         dc.DrawEllipse(Brushes.White, null,
             new Point(_world.PlayerX * scale, _world.PlayerY / GameWorld.DepthScale * scale), 2.5, 2.5);
         dc.Pop();
@@ -2057,7 +2116,10 @@ public sealed partial class GameField : FrameworkElement
         return geometry;
     }
 
-    private static bool IsMovementKey(Key key) => key is Key.W or Key.A or Key.S or Key.D;
+    private bool Matches(InputAction action, Key key) => _world.Progress.Settings.Matches(action, key.ToString());
+    private bool Held(InputAction action) => _pressedKeys.Contains(Enum.Parse<Key>(_world.Progress.Settings.Binding(action)));
+    private bool IsMovementKey(Key key) => Matches(InputAction.MoveUp, key) || Matches(InputAction.MoveDown, key) ||
+        Matches(InputAction.MoveLeft, key) || Matches(InputAction.MoveRight, key);
 
     private static Brush CreateFieldBrush()
     {

@@ -76,6 +76,10 @@ internal sealed class Enemy
     public double ShotCooldown { get; set; }
     public double SpecialCooldown { get; set; } = GameWorld.BossSpecialInterval;
     public double SpecialCharge { get; set; }
+    public double SpecialAimX { get; set; }
+    public double SpecialAimY { get; set; }
+    public int Phase => Kind != BatKind.Boss ? 1 :
+        DamageTaken >= MaxHealth * 0.67 ? 3 : DamageTaken >= MaxHealth * 0.34 ? 2 : 1;
     public bool Chasing { get; set; }
     public double Speed { get; set; } = GameWorld.EnemySpeed;
     public double PuddleTimer { get; set; }
@@ -265,6 +269,8 @@ internal sealed partial class GameWorld
             else ShopCaveIndex = random.Next(Caves.Count);
         }
         PlaceCastle();
+        CreateEncounters();
+        CreateBiomeFeatures();
     }
 
     private void PlaceCastle()
@@ -473,6 +479,15 @@ internal sealed partial class GameWorld
                 }
             }
             var bossForm = BatKind.Normal;
+            if (kind != BatKind.Boss && i % 4 == 0)
+                kind = Biome switch
+                {
+                    BiomeKind.Swamp when Level >= SlimeMinLevel => BatKind.Slime,
+                    BiomeKind.Snow => BatKind.Scout,
+                    BiomeKind.Ruins when Level >= WraithMinLevel => BatKind.Wraith,
+                    BiomeKind.Volcanic when Level >= GolemMinLevel => BatKind.Golem,
+                    _ => kind
+                };
             if (kind == BatKind.Boss)
             {
                 (x, y) = (FlagStartX, FlagStartY);
@@ -586,6 +601,10 @@ internal sealed partial class GameWorld
         PowerUps.AddRange(state.PowerUps.Select(ClonePowerUp));
         Treasure.AddRange(state.Treasure);
         ArmorDrops.AddRange(state.ArmorDrops);
+        Encounters.AddRange(state.Encounters);
+        BiomeFeatures.AddRange(state.BiomeFeatures);
+        BiomeTime = state.BiomeTime;
+        RunePowerRemaining = state.RunePowerRemaining;
         Hazards.AddRange(state.Hazards);
         Landmarks.AddRange(state.Landmarks);
         Caves.AddRange(state.Caves);
@@ -621,6 +640,8 @@ internal sealed partial class GameWorld
         PowerUps = PowerUps.Select(ClonePowerUp).ToArray(),
         Treasure = Treasure.ToArray(), Hazards = Hazards.ToArray(), Landmarks = Landmarks.ToArray(),
         ArmorDrops = ArmorDrops.ToArray(),
+        Encounters = Encounters.ToArray(),
+        BiomeFeatures = BiomeFeatures.ToArray(), BiomeTime = BiomeTime, RunePowerRemaining = RunePowerRemaining,
         Caves = Caves.ToArray(), FlagCaveIndex = FlagCaveIndex, Shop = Shop, ShopCaveIndex = ShopCaveIndex,
         Castle = Castle, CastleBossDamage = CastleBossDamage, CastleCleared = CastleCleared,
         CastleGuardDamage = (int[])CastleGuardDamage.Clone(),
@@ -640,6 +661,7 @@ internal sealed partial class GameWorld
         Kind = e.Kind, CastleGuard = e.CastleGuard, CastleRoom = e.CastleRoom,
         BossForm = e.BossForm, HealthScale = e.HealthScale, StunTimer = e.StunTimer, ShotCooldown = e.ShotCooldown,
         SpecialCooldown = e.SpecialCooldown, SpecialCharge = e.SpecialCharge,
+        SpecialAimX = e.SpecialAimX, SpecialAimY = e.SpecialAimY,
         ArmorHitsRemaining = e.ArmorHitsRemaining, DamageTaken = e.DamageTaken
     };
 
@@ -753,6 +775,8 @@ internal sealed partial class GameWorld
 
     private void UpdateArrows(double elapsedSeconds)
     {
+        if (UseEnemySpatialIndex && Enemies.Count >= 32 && (Arrows.Count > 0 || _drawing))
+            RebuildEnemyIndex();
         BowCooldown = Math.Max(0, BowCooldown - elapsedSeconds);
         MoveBoostTimer = Math.Max(0, MoveBoostTimer - elapsedSeconds);
         PlayerSlowTimer = Math.Max(0, PlayerSlowTimer - elapsedSeconds);
@@ -849,8 +873,10 @@ internal sealed partial class GameWorld
 
                 Enemy? target = null;
                 var enemyTime = double.PositiveInfinity;
-                foreach (var enemy in Enemies)
+                GatherProjectileCandidates(arrow.X, arrow.Y, dx, dy);
+                foreach (var enemyIndex in _projectileCandidates)
                 {
+                    var enemy = Enemies[enemyIndex];
                     if (IsCastle && enemy.Kind == BatKind.Boss &&
                         (CurrentCastleRoom != 2 || CastleGuardsRemaining > 0))
                         continue;
@@ -1017,8 +1043,14 @@ internal sealed partial class GameWorld
 
     public void Move(double horizontal, double vertical, double elapsedSeconds)
     {
+        if (Character == CharacterClass.Archer && DefenseRemaining > 0 && horizontal == 0 && vertical == 0)
+        {
+            horizontal = FacingX;
+            vertical = FacingY;
+        }
+        var onIce = ApplyIceMovement(ref horizontal, ref vertical, elapsedSeconds);
         var length = Math.Sqrt(horizontal * horizontal + vertical * vertical);
-        if (HasWon || length == 0 || elapsedSeconds <= 0)
+        if (HasWon || length < 0.001 || elapsedSeconds <= 0)
         {
             Moving = false;
             return;
@@ -1030,7 +1062,9 @@ internal sealed partial class GameWorld
         FacingX = horizontal / length;
         FacingY = vertical / length;
         var distance = Speed * CharacterMoveFactor * MovementSpeedMultiplier *
-            (InHazard ? 0.6 : 1) * (PlayerSlowTimer > 0 ? 0.5 : 1) *
+            (InHazard ? 0.6 : 1) * (PlayerSlowTimer > 0 ? 0.5 : 1) * (Cursed ? 0.75 : 1) *
+            (Character == CharacterClass.Archer && DefenseRemaining > 0 ? 2.4 : 1) *
+            BiomeSpeedAt(PlayerX, PlayerY) * (onIce ? Math.Min(1, length) : 1) *
             elapsedSeconds / length;
         var targetX = Math.Clamp(PlayerX + horizontal * distance, PlayerMargin, FieldSize - PlayerMargin);
         var targetY = Math.Clamp(PlayerY + vertical * distance * DepthScale, PlayerMargin, ProjectedHeight - PlayerMargin);
@@ -1370,8 +1404,14 @@ internal sealed partial class GameWorld
             return;
         }
 
+        var projectileStart = ProfileUpdates ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        UpdateDefense(elapsedSeconds);
         UpdateArrows(elapsedSeconds);
+        if (ProfileUpdates)
+            ProjectileUpdateMilliseconds += System.Diagnostics.Stopwatch.GetElapsedTime(projectileStart).TotalMilliseconds;
         UpdateSkill(elapsedSeconds);
+        UpdateEncounters(elapsedSeconds);
+        UpdateBiomes(elapsedSeconds);
         CollectArmor(PlayerX, PlayerY, PlayerX, PlayerY);
         if (UpdateEnemyProjectiles(elapsedSeconds))
         {
@@ -1406,7 +1446,8 @@ internal sealed partial class GameWorld
                 continue;
             }
 
-            var step = enemy.Speed * elapsedSeconds;
+            var step = enemy.SpecialCharge > 0 ? 0 :
+                enemy.Speed * BiomeSpeedAt(enemy.X, enemy.Y) * elapsedSeconds;
             if (!enemy.Chasing &&
                 enemy.X >= camera.X && enemy.X <= camera.X + viewportWidth &&
                 enemy.Y >= camera.Y && enemy.Y <= camera.Y + viewportHeight)
@@ -1477,7 +1518,7 @@ internal sealed partial class GameWorld
                     if (enemy.SpecialCharge == 0)
                     {
                         FireBossBlast(enemy);
-                        enemy.SpecialCooldown = enemy.SpecialInterval;
+                        enemy.SpecialCooldown = enemy.SpecialInterval / (1 + (enemy.Phase - 1) * 0.2);
                     }
                     continue;
                 }
@@ -1485,6 +1526,9 @@ internal sealed partial class GameWorld
                 if (enemy.SpecialCooldown == 0 && Distance(enemy.X, enemy.Y, PlayerX, PlayerY) <= EnemyProjectileRange)
                 {
                     enemy.SpecialCharge = chargeTime;
+                    enemy.SpecialAimX = PlayerX;
+                    enemy.SpecialAimY = PlayerY;
+                    BossWarning?.Invoke();
                     continue;
                 }
             }
@@ -1557,14 +1601,14 @@ internal sealed partial class GameWorld
         }
 
         var direction = Math.Atan2(dy, dx);
-        var count = enemy.Kind == BatKind.Boss ? 3 : 1;
+        var count = enemy.Kind == BatKind.Boss ? 3 + (enemy.Phase - 1) * 2 : 1;
         if (EnemyProjectiles.Count + count > MaxEnemyProjectiles)
         {
             return;
         }
         for (var i = 0; i < count; i++)
         {
-            var offset = count == 1 ? 0 : (i - 1) * 0.22;
+            var offset = count == 1 ? 0 : (i - (count - 1) / 2.0) * 0.22;
             EnemyProjectiles.Add(new EnemyProjectile
             {
                 X = enemy.X,
@@ -1592,7 +1636,7 @@ internal sealed partial class GameWorld
             for (var i = 0; i < 6; i++)
             {
                 var a = Math.Tau * i / 6 + 0.4;
-                AddPuddle(PlayerX + Math.Cos(a) * 140, PlayerY + Math.Sin(a) * 140 * DepthScale);
+                AddPuddle(boss.SpecialAimX + Math.Cos(a) * 140, boss.SpecialAimY + Math.Sin(a) * 140 * DepthScale);
             }
             return;
         }
@@ -1611,10 +1655,13 @@ internal sealed partial class GameWorld
             return;
         }
 
-        var aim = Math.Atan2(PlayerY - boss.Y, PlayerX - boss.X);
+        var aim = Math.Atan2(boss.SpecialAimY - boss.Y, boss.SpecialAimX - boss.X);
         for (var i = 0; i < count; i++)
         {
-            var angle = fan ? aim + (i - (count - 1) / 2.0) * 0.16 : aim + Math.Tau * i / count;
+            // Later phases rotate the ring but leave a readable escape lane toward the marked target.
+            if (!fan && boss.Phase >= 2 && i == 0) continue;
+            var angle = fan ? aim + (i - (count - 1) / 2.0) * (boss.Phase == 3 ? 0.22 : 0.16)
+                : aim + Math.Tau * i / count + (boss.Phase == 3 ? Math.PI / count : 0);
             EnemyProjectiles.Add(new EnemyProjectile
             {
                 X = boss.X,
@@ -1652,6 +1699,7 @@ internal sealed partial class GameWorld
                 PlayerProjectileHitRadius, out var playerTime) && playerTime <= terrainTime)
             {
                 EnemyProjectiles.RemoveAt(i);
+                if (DefenseBlocks(projectile.X, projectile.Y)) continue;
                 if (projectile.Web)
                 {
                     PlayerSlowTimer = WebSlowDuration;
@@ -1787,6 +1835,7 @@ internal sealed partial class GameWorld
         foreach (var enemy in Enemies)
         {
             if (enemy.Defeated || enemy.StunTimer > 0 ||
+                DefenseBlocks(enemy.X, enemy.Y) ||
                 Distance(enemy.X, enemy.Y, PlayerX, PlayerY) >=
                     EnemyTouchDistance * (enemy.Kind == BatKind.Boss ? 2 : 1))
             {
@@ -1800,6 +1849,8 @@ internal sealed partial class GameWorld
 
     private void HandlePlayerHit(Enemy? attacker = null)
     {
+        if (attacker is not null && DefenseBlocks(attacker.X, attacker.Y)) return;
+        if (attacker is null && Character != CharacterClass.Swordsman && DefenseRemaining > 0) return;
         if (ShieldReady)
         {
             ShieldCharges--;
@@ -1810,6 +1861,10 @@ internal sealed partial class GameWorld
         }
 
         TimesCaught++;
+        DefenseRemaining = 0;
+        RunePowerRemaining = 0;
+        _iceHorizontal = _iceVertical = 0;
+        ResetEncountersOnHit();
         _skillAge = double.PositiveInfinity;
         MoveBoostTimer = 0;
         ShotBoostTimer = 0;

@@ -1,5 +1,17 @@
 using ArchersAdventure;
 
+AdventureChecks.Run();
+if (args.Contains("--stress-checks"))
+{
+    StressChecks.Run();
+    return;
+}
+if (args.Contains("--adventure-checks"))
+{
+    Console.WriteLine("Adventure feature checks passed.");
+    return;
+}
+
 if (args.Contains("--armor-checks"))
 {
     ArmorChecks.Run();
