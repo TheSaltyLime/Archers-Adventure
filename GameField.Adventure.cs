@@ -17,11 +17,19 @@ public sealed partial class GameField
     private static readonly Pen EncounterOutOfBoundsPen = CreatePen(CreateBrush(255, 167, 107, 200), 5);
     private static readonly Brush EncounterPanelBrush = CreateBrush(11, 25, 30, 235);
     private static readonly Brush EncounterProgressBrush = CreateBrush(85, 219, 190);
-    private static readonly Pen EncounterArtPen = CreatePen(CreateBrush(20, 33, 35), 3);
-    private static readonly Pen EncounterArtGoldPen = CreatePen(CreateBrush(229, 203, 131), 3);
-    private static readonly Drawing[] EncounterArt = Enum.GetValues<EncounterKind>()
-        .Select(kind => CreateEncounterArt(kind, false)).ToArray();
-    private static readonly Drawing RescuedPrisonerArt = CreateEncounterArt(EncounterKind.Prisoner, true);
+    private static readonly Pen EncounterIronPen = CreateRoundPen(CreateBrush(56, 65, 69), 4);
+    private static readonly Pen EncounterIronLightPen = CreateRoundPen(CreateBrush(188, 195, 183, 190), 1);
+    private static readonly Pen EncounterRunePen = CreateRoundPen(CreateBrush(223, 186, 255), 2);
+    private static readonly Pen PrisonerSleevePen = CreateRoundPen(CreateBrush(130, 109, 81), 6);
+    private static readonly Brush PrisonerTunicBrush = CreateCreatureGradient(
+        Color.FromRgb(188, 157, 111), Color.FromRgb(83, 75, 62));
+    private static readonly Brush PrisonerHairBrush = CreateCreatureGradient(
+        Color.FromRgb(114, 80, 52), Color.FromRgb(48, 34, 28));
+    private static readonly Brush EncounterFlagBrush = CreateCreatureGradient(
+        Color.FromRgb(211, 110, 75), Color.FromRgb(106, 34, 38));
+    private static readonly Lazy<Drawing[]> EncounterArt = new(() => Enum.GetValues<EncounterKind>()
+        .Select(kind => CreateEncounterArt(kind, false)).ToArray());
+    private static readonly Lazy<Drawing> RescuedPrisonerArt = new(() => CreateEncounterArt(EncounterKind.Prisoner, true));
 
     private void AdventureText(DrawingContext dc, string text, Point position, Brush brush, double size = 16) =>
         dc.DrawText(new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -36,7 +44,7 @@ public sealed partial class GameField
             var point = new Point(encounter.X, encounter.Y);
             dc.PushTransform(new TranslateTransform(point.X, point.Y));
             dc.DrawDrawing(encounter.Kind == EncounterKind.Prisoner && encounter.Active
-                ? RescuedPrisonerArt : EncounterArt[(int)encounter.Kind]);
+                ? RescuedPrisonerArt.Value : EncounterArt.Value[(int)encounter.Kind]);
             dc.Pop();
         }
     }
@@ -58,7 +66,7 @@ public sealed partial class GameField
         }
     }
 
-    private void DrawEncounterStatus(DrawingContext dc, double width, double height)
+    private Rect DrawEncounterStatus(DrawingContext dc, double width, double height)
     {
         Encounter? selected = null;
         var best = double.PositiveInfinity;
@@ -84,7 +92,7 @@ public sealed partial class GameField
                 best = distance;
             }
         }
-        if (selected is null) return;
+        if (selected is null) return Rect.Empty;
 
         var inside = best <= GameWorld.EncounterDefenseRadius;
         var heading = selected.Active ? $"{selected.Name}  -  IN PROGRESS" : selected.Name;
@@ -107,13 +115,18 @@ public sealed partial class GameField
             FlowDirection.LeftToRight, HudTypeface, 13, Brushes.White,
             VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            MaxTextWidth = Math.Max(150, Math.Min(460, width - 48))
+            MaxTextWidth = selected.Active
+                ? Math.Max(1, Math.Min(340, width - 44))
+                : Math.Max(150, Math.Min(460, width - 48))
         };
-        var x = (width - text.MaxTextWidth) / 2;
+        var x = selected.Active ? Math.Max(10, width - text.MaxTextWidth - 22) :
+            (width - text.MaxTextWidth) / 2;
         var top = _alertTimer > 0 && _world.Level % 5 == 0 ? 105 : 70;
-        var y = Math.Min(top, Math.Max(8, height - text.Height - 34));
+        var y = selected.Active ? Math.Max(7, height - text.Height - 24) :
+            Math.Min(top, Math.Max(8, height - text.Height - 34));
+        var bounds = new Rect(x - 10, y - 7, text.MaxTextWidth + 20, text.Height + 19);
         dc.DrawRoundedRectangle(EncounterPanelBrush, MarkerBorderPen,
-            new Rect(x - 10, y - 7, text.MaxTextWidth + 20, text.Height + 19), 7, 7);
+            bounds, 7, 7);
         dc.DrawText(text, new Point(x, y));
         if (selected.Active && selected.IsTimed && inside)
         {
@@ -121,6 +134,7 @@ public sealed partial class GameField
             if (barWidth > 0)
                 dc.DrawRectangle(EncounterProgressBrush, null, new Rect(x, y + text.Height + 3, barWidth, 3));
         }
+        return selected.Active ? bounds : Rect.Empty;
     }
 
     private static Drawing CreateEncounterArt(EncounterKind kind, bool rescued)
@@ -128,57 +142,159 @@ public sealed partial class GameField
         var group = new DrawingGroup();
         using (var dc = group.Open())
         {
-            dc.DrawEllipse(Brushes.Black, null, new Point(0, 5), 56, 18);
-            dc.DrawEllipse(Brushes.DarkSlateGray, EncounterArtPen, new Point(0, 0), 52, 23);
-            dc.DrawEllipse(Brushes.Teal, null, new Point(0, -2), 42, 16);
             switch (kind)
             {
                 case EncounterKind.Survival:
-                    dc.DrawRectangle(Brushes.SaddleBrown, EncounterArtPen, new Rect(-23, -100, 46, 90));
-                    dc.DrawRectangle(Brushes.SlateGray, EncounterArtPen, new Rect(-35, -110, 70, 30));
-                    for (var i = 0; i < 3; i++)
-                        dc.DrawRectangle(Brushes.LightSlateGray, EncounterArtPen, new Rect(-33 + 24 * i, -122, 18, 15));
-                    dc.DrawLine(EncounterArtGoldPen, new Point(4, -105), new Point(4, -156));
-                    dc.DrawGeometry(Brushes.OrangeRed, null, CreatePolygon(new Point(5, -153),
-                        new Point(41, -143), new Point(5, -132)));
-                    dc.DrawRoundedRectangle(Brushes.Black, null, new Rect(-9, -64, 18, 42), 8, 8);
+                    var random = new Random(137);
+                    dc.PushTransform(new ScaleTransform(.8, .8));
+                    DrawStoneTower(dc, 0, 0, random.NextDouble);
+                    dc.Pop();
+                    dc.DrawLine(ArrowShaftPen, new Point(4, -168), new Point(4, -219));
+                    dc.DrawEllipse(GoldBrush, CoinRimPen, new Point(4, -220), 3, 3);
+                    dc.DrawGeometry(EncounterFlagBrush, LeatherEdgePen, CreatePolygon(
+                        new Point(5, -216), new Point(38, -211), new Point(31, -200),
+                        new Point(39, -190), new Point(5, -195)));
+                    dc.DrawLine(HeroSeamPen, new Point(8, -212), new Point(30, -208));
+                    dc.DrawGeometry(GoldBrush, null, CreatePolygon(
+                        new Point(15, -208), new Point(20, -202), new Point(15, -197), new Point(10, -202)));
                     break;
                 case EncounterKind.Prisoner:
                     if (!rescued)
-                        dc.DrawRoundedRectangle(Brushes.SlateGray, EncounterArtPen, new Rect(-29, -85, 58, 76), 5, 5);
-                    dc.DrawEllipse(Brushes.BurlyWood, null, new Point(0, -65), 10, 12);
-                    dc.DrawRoundedRectangle(Brushes.SandyBrown, null, new Rect(-12, -51, 24, 35), 5, 5);
-                    if (rescued)
                     {
-                        dc.DrawLine(EncounterArtPen, new Point(-7, -16), new Point(-9, -4));
-                        dc.DrawLine(EncounterArtPen, new Point(7, -16), new Point(9, -4));
+                        dc.DrawEllipse(SoftShadowBrush, null, new Point(9, 4), 52, 17);
+                        dc.DrawRoundedRectangle(StoneSideBrush, PlayerOutlinePen, new Rect(-39, -13, 78, 15), 4, 4);
+                        dc.DrawRoundedRectangle(StoneFaceBrush, null, new Rect(-35, -13, 70, 6), 2, 2);
+                        dc.DrawRoundedRectangle(StoneShadowBrush, PlayerOutlinePen, new Rect(-35, -111, 70, 102), 12, 12);
                     }
-                    else
+                    DrawEncounterPrisoner(dc);
+                    if (!rescued)
                     {
-                        for (var i = -1; i <= 1; i++)
-                            dc.DrawLine(EncounterArtPen, new Point(i * 16, -80), new Point(i * 16, -12));
-                        dc.DrawLine(EncounterArtPen, new Point(-28, -34), new Point(28, -34));
+                        for (var i = -2; i <= 2; i++)
+                        {
+                            var x = i * 15;
+                            dc.DrawLine(EncounterIronPen, new Point(x, -103), new Point(x, -12));
+                            dc.DrawLine(EncounterIronLightPen, new Point(x - 1, -101), new Point(x - 1, -14));
+                        }
+                        foreach (var y in new[] { -101, -68, -16 })
+                        {
+                            dc.DrawLine(EncounterIronPen, new Point(-34, y), new Point(34, y));
+                            for (var i = -2; i <= 2; i++)
+                                dc.DrawEllipse(GoldBrush, CoinRimPen, new Point(i * 15, y), 1.8, 1.8);
+                        }
+                        dc.DrawRoundedRectangle(HeroLeatherBrush, LeatherEdgePen, new Rect(8, -61, 13, 16), 3, 3);
+                        dc.DrawEllipse(GoldBrush, CoinRimPen, new Point(14.5, -54), 2, 2.5);
                     }
                     break;
                 case EncounterKind.Shrine:
-                    dc.DrawRoundedRectangle(Brushes.SlateGray, EncounterArtPen, new Rect(-35, -25, 70, 20), 4, 4);
-                    dc.DrawGeometry(Brushes.DarkSlateBlue, EncounterArtPen, CreatePolygon(
-                        new Point(-20, -25), new Point(-15, -90), new Point(0, -112),
-                        new Point(15, -90), new Point(20, -25)));
-                    dc.DrawGeometry(Brushes.MediumPurple, EncounterArtGoldPen, CreatePolygon(
-                        new Point(0, -88), new Point(12, -67), new Point(0, -46), new Point(-12, -67)));
+                    DrawEncounterShrine(dc);
                     break;
                 case EncounterKind.Treasure:
-                    dc.DrawRoundedRectangle(Brushes.SaddleBrown, EncounterArtPen, new Rect(-32, -48, 64, 40), 6, 6);
-                    dc.DrawRoundedRectangle(Brushes.Peru, EncounterArtPen, new Rect(-34, -60, 68, 23), 9, 9);
-                    dc.DrawLine(EncounterArtGoldPen, new Point(-18, -57), new Point(-18, -10));
-                    dc.DrawLine(EncounterArtGoldPen, new Point(18, -57), new Point(18, -10));
-                    dc.DrawRoundedRectangle(Brushes.Gold, EncounterArtPen, new Rect(-5, -40, 10, 13), 2, 2);
+                    DrawEncounterTreasure(dc);
                     break;
             }
         }
         group.Freeze();
         return group;
+    }
+
+    private static void DrawEncounterPrisoner(DrawingContext dc)
+    {
+        dc.PushTransform(new ScaleTransform(1.55, 1.55));
+        dc.DrawEllipse(PlayerShadowBrush, null, new Point(0, 1), 18, 6);
+        for (var side = -1; side <= 1; side += 2)
+        {
+            dc.DrawLine(LegPen, new Point(side * 5, -23), new Point(side * 7, -4));
+            DrawHeroBoot(dc, new Point(side * 7, -4), side, false);
+            dc.DrawLine(PrisonerSleevePen, new Point(side * 8, -39), new Point(side * 13, -25));
+            dc.DrawLine(HeroSeamPen, new Point(side * 9, -38), new Point(side * 12, -28));
+            dc.DrawEllipse(CharacterSkinBrush, HeroContourPen, new Point(side * 13, -24), 2.8, 3);
+        }
+        dc.DrawGeometry(PrisonerTunicBrush, HeroContourPen, ArcherTunic);
+        dc.DrawGeometry(ClothShadeBrush, null, KnightBreastplateFacet);
+        dc.DrawLine(HeroSeamPen, new Point(-7, -39), new Point(0, -32));
+        dc.DrawLine(HeroSeamPen, new Point(7, -39), new Point(0, -32));
+        for (var i = -1; i <= 1; i++)
+            dc.DrawLine(HeroFoldPen, new Point(i * 4, -31), new Point(i * 6, -23));
+        dc.DrawLine(BeltPen, new Point(-9, -22), new Point(9, -22));
+        dc.DrawRectangle(BuckleBrush, null, new Rect(-2, -24, 4, 4));
+        dc.DrawEllipse(PrisonerHairBrush, HeroContourPen, new Point(0, -52), 9, 11);
+        dc.DrawEllipse(CharacterSkinBrush, HeroContourPen, new Point(0, -51), 6, 7);
+        DrawHeroFaceDetail(dc, 0);
+        dc.DrawEllipse(PrisonerHairBrush, null, new Point(-2, -57), 6, 3);
+        dc.DrawEllipse(FaceDetailBrush, null, new Point(-2, -51), .7, .8);
+        dc.DrawEllipse(FaceDetailBrush, null, new Point(2, -51), .7, .8);
+        dc.DrawLine(FaceDetailPen, new Point(-1, -47), new Point(1, -47));
+        dc.Pop();
+    }
+
+    private static void DrawEncounterShrine(DrawingContext dc)
+    {
+        dc.DrawEllipse(CrystalGroundGlowBrush, null, new Point(0, 0), 90, 30);
+        dc.DrawEllipse(SoftShadowBrush, null, new Point(10, 4), 64, 19);
+        dc.DrawGeometry(StoneShadowBrush, PlayerOutlinePen, CreatePolygon(
+            new Point(-48, -12), new Point(-38, -25), new Point(35, -25),
+            new Point(50, -12), new Point(41, 0), new Point(-40, 0)));
+        dc.DrawGeometry(StoneFaceBrush, StoneJointPen, CreatePolygon(
+            new Point(-42, -14), new Point(-33, -22), new Point(31, -22),
+            new Point(42, -14), new Point(34, -8), new Point(-34, -8)));
+        dc.DrawGeometry(StoneSideBrush, PlayerOutlinePen, CreatePolygon(
+            new Point(-24, -23), new Point(-22, -113), new Point(0, -139),
+            new Point(23, -113), new Point(26, -23)));
+        dc.DrawGeometry(StoneFaceBrush, null, CreatePolygon(
+            new Point(-20, -25), new Point(-18, -111), new Point(0, -132),
+            new Point(1, -27)));
+        dc.DrawGeometry(StoneWeatherBrush, null, CreatePolygon(
+            new Point(3, -126), new Point(19, -109), new Point(21, -28), new Point(9, -24)));
+        dc.DrawLine(StoneLightPen, new Point(-18, -105), new Point(-18, -34));
+        dc.DrawLine(StoneJointPen, new Point(9, -40), new Point(16, -51));
+        dc.DrawLine(StoneJointPen, new Point(16, -51), new Point(12, -60));
+        dc.DrawLine(StoneJointPen, new Point(-20, -39), new Point(-14, -45));
+        dc.DrawLine(StoneJointPen, new Point(-14, -45), new Point(-16, -51));
+        dc.DrawEllipse(CrystalGroundGlowBrush, null, new Point(0, -82), 37, 46);
+        dc.DrawGeometry(CrystalPurpleDarkBrush, PlayerOutlinePen, CreatePolygon(
+            new Point(0, -120), new Point(17, -84), new Point(0, -48), new Point(-17, -84)));
+        dc.DrawGeometry(CrystalPurpleLightBrush, null, CreatePolygon(
+            new Point(0, -115), new Point(-13, -84), new Point(0, -55), new Point(-2, -85)));
+        dc.DrawGeometry(CrystalPurpleMidBrush, null, CreatePolygon(
+            new Point(0, -115), new Point(13, -84), new Point(0, -55), new Point(-2, -85)));
+        dc.DrawLine(CrystalPurpleEdgePen, new Point(0, -114), new Point(-2, -85));
+        dc.DrawLine(EncounterRunePen, new Point(-6, -84), new Point(0, -94));
+        dc.DrawLine(EncounterRunePen, new Point(0, -94), new Point(6, -84));
+        dc.DrawLine(EncounterRunePen, new Point(6, -84), new Point(0, -73));
+        dc.DrawLine(EncounterRunePen, new Point(0, -73), new Point(-6, -84));
+        for (var side = -1; side <= 1; side += 2)
+        {
+            dc.DrawEllipse(StoneShadowBrush, PlayerOutlinePen, new Point(side * 37, -11), 9, 5);
+            dc.DrawEllipse(CrystalPurpleLightBrush, null, new Point(side * 37, -15), 3, 5);
+        }
+    }
+
+    private static void DrawEncounterTreasure(DrawingContext dc)
+    {
+        dc.DrawEllipse(SoftShadowBrush, null, new Point(5, 5), 67, 22);
+        dc.DrawEllipse(ChestDarkBrush, null, new Point(0, 0), 49, 18);
+        dc.DrawEllipse(ChestBrush, null, new Point(-4, -3), 43, 13);
+        for (var i = 0; i < 8; i++)
+        {
+            var x = -44 + i * 12;
+            var y = 4 + (i % 3 - 1) * 3;
+            dc.DrawEllipse(StoneSideBrush, StoneJointPen, new Point(x, y), 5 + i % 3, 3);
+            dc.DrawLine(StoneLightPen, new Point(x - 3, y - 1), new Point(x + 2, y - 2));
+        }
+        dc.PushTransform(new TranslateTransform(0, -4));
+        dc.PushTransform(new ScaleTransform(2.2, 2.2));
+        DrawDetailedChest(dc, 0, 0);
+        dc.Pop();
+        dc.Pop();
+        dc.DrawLine(ArrowShaftPen, new Point(37, -7), new Point(54, -67));
+        dc.DrawLine(HeroSeamPen, new Point(38, -8), new Point(55, -65));
+        dc.DrawEllipse(null, EncounterIronPen, new Point(55, -71), 7, 7);
+        dc.DrawGeometry(GuardSteelBrush, LeatherEdgePen, CreatePolygon(
+            new Point(33, -12), new Point(41, -9), new Point(40, 0),
+            new Point(34, 6), new Point(28, -1)));
+        dc.DrawLine(SteelGlintPen, new Point(33, -8), new Point(32, 0));
+        dc.DrawEllipse(GoldBrush, CoinRimPen, new Point(-40, -7), 5, 3);
+        dc.DrawEllipse(CoinHighlightBrush, null, new Point(-42, -8), 1.5, .8);
     }
 
     private void DrawAdventureStatus(DrawingContext dc, double height)

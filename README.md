@@ -7,6 +7,7 @@ to find a princess, and escorts her home past bats, monsters and bosses.
 [**Download the latest release**](https://github.com/TheSaltyLime/Archers-Adventure/releases/latest).
 Download the Windows x64 zip, extract it, and run `ArchersAdventure.exe`.
 The download includes the .NET runtime; no separate installation is needed.
+See the [changelog](CHANGELOG.md) for recent updates.
 
 ## Features
 
@@ -34,7 +35,7 @@ The download includes the .NET runtime; no separate installation is needed.
 | W / A / S / D | Move |
 | Left mouse button | Attack toward the cursor |
 | Space | Attack the way you are facing |
-| E | Talk to the shopkeeper |
+| E | Interact with encounters, terrain, or the shopkeeper |
 | Q | Use purchased class skill |
 | Shift | Archer dodge roll, swordsman forward block, or collision-safe wizard blink |
 | I | Open / close equipment and inventory (pauses play) |
@@ -52,11 +53,12 @@ Defenses have short cooldowns shown on the HUD. Archer rolls grant brief protect
 and faster movement; swordsmen block hits from their facing half-plane for 0.9 seconds;
 wizards blink along their last movement direction without crossing terrain.
 Optional encounter sites offer a 20-second watchpost defense, prisoner escort
-to home, 15-second cursed shrine challenge, or 4-second treasure excavation. Approach
-a site to see its instructions, then press the interact key (E by default) to begin.
+to home, 15-second cursed shrine challenge, or 4-second treasure excavation. Each
+site has distinct detailed artwork, and rescued prisoners appear outside their cages.
+Approach a site to see its instructions, then press the interact key (E by default) to begin.
 For timed encounters, stay inside the marked 900-unit radius; leaving resets the
-timer and returning starts it again. The on-screen panel shows progress and warnings
-even when the site is offscreen. Being caught cancels unfinished encounters.
+timer and returning starts it again. Once started, the bottom-right panel shows progress
+and warnings even when the site is offscreen. Being caught cancels unfinished encounters.
 Completed encounters award gold once and are saved.
 Shrines slow movement and seal defenses during the challenge, then drop epic armor.
 Bosses enter new phases near two-thirds and one-third health, with wider volleys,

@@ -81,7 +81,7 @@ public sealed partial class GameField
         dc.Pop();
     }
 
-    private void DrawArmorNotice(DrawingContext dc, double width, double height)
+    private void DrawArmorNotice(DrawingContext dc, double width, double height, Rect encounterBounds)
     {
         if (_armorNoticeTime <= 0 || _armorNotice is null) return;
         var text = new FormattedText(_armorNotice, System.Globalization.CultureInfo.InvariantCulture,
@@ -89,6 +89,9 @@ public sealed partial class GameField
             VisualTreeHelper.GetDpi(this).PixelsPerDip) { MaxTextWidth = Math.Max(100, width - 48) };
         var x = (width - text.Width) / 2;
         var y = height - text.Height - 24;
+        var bounds = new Rect(x - 10, y - 6, text.Width + 20, text.Height + 12);
+        if (!encounterBounds.IsEmpty && bounds.IntersectsWith(encounterBounds))
+            y = Math.Max(6, encounterBounds.Top - text.Height - 12);
         dc.DrawRoundedRectangle(MarkerBackgroundBrush, null, new Rect(x - 10, y - 6, text.Width + 20, text.Height + 12), 5, 5);
         dc.DrawText(text, new Point(x, y));
     }

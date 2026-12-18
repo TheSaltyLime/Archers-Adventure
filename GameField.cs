@@ -425,9 +425,9 @@ public sealed partial class GameField : FrameworkElement
         if (!_world.IsShop && !_world.IsCastle) DrawMinimap(drawingContext, width, height);
         else if (_world.IsShop) DrawShopPrompt(drawingContext, width, height);
         DrawAlert(drawingContext, width);
-        DrawArmorNotice(drawingContext, width, height);
         DrawAdventureStatus(drawingContext, height);
-        DrawEncounterStatus(drawingContext, width, height);
+        var encounterBounds = DrawEncounterStatus(drawingContext, width, height);
+        DrawArmorNotice(drawingContext, width, height, encounterBounds);
         if (_diagnostics.Enabled)
             AdventureText(drawingContext, _diagnosticText, new Point(14, height - 130), Brushes.White, 12);
 
